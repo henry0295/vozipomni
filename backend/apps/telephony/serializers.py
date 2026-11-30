@@ -421,6 +421,21 @@ class InboundRouteSerializer(serializers.ModelSerializer):
     def get_status(self, obj):
         return 'Activo' if obj.is_active else 'Inactivo'
 
+    def validate_did(self, value):
+        """Normaliza el DID a formato nacional: '+57 300 123-4567' -> '3001234567'.
+        El dialplan quita +57/57 del número que envía el operador, así coincide en
+        cualquiera de los formatos. Se admiten 's' (sin DID) y patrones '_...'."""
+        import re
+        raw = (value or '').strip()
+        if raw == 's' or raw.startswith('_'):
+            return raw
+        did = re.sub(r'[\s\-().]', '', raw).lstrip('+')
+        if not did.isdigit():
+            raise serializers.ValidationError('El DID solo puede contener dígitos (o "s" para llamadas sin número)')
+        if did.startswith('57') and len(did) >= 10:
+            did = did[2:]
+        return did
+
     def validate(self, attrs):
         destination_type = attrs.get('destination_type', getattr(self.instance, 'destination_type', None))
         destination = attrs.get('destination', getattr(self.instance, 'destination', ''))

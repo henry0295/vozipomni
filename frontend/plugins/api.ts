@@ -209,7 +209,7 @@ export default defineNuxtPlugin((nuxtApp) => {
           if (status !== 503) {
             toast.add({
               title: 'Error del servidor',
-              description: 'Ocurrió un error en el servidor. Intenta más tarde.',
+              description: (typeof data?.detail === 'string' && data.detail) || 'Ocurrió un error en el servidor. Intenta más tarde.',
               color: 'red', timeout: 5000,
             })
           }

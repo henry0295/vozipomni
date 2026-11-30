@@ -16,6 +16,9 @@ from .serializers import (
 )
 from .asterisk_config import AsteriskConfigGenerator
 from .asterisk_ami import AsteriskAMI
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class CallViewSet(viewsets.ReadOnlyModelViewSet):
@@ -590,6 +593,44 @@ class IVRViewSet(viewsets.ModelViewSet):
             'items': [{'label': item, 'value': item} for item in sorted_values],
         })
 
+    @staticmethod
+    def _convert_for_asterisk(file_bytes, ext, dest_path):
+        """Convierte a WAV PCM 16 bits, 8 kHz, mono. Devuelve un mensaje de error o None."""
+        import os
+        import subprocess
+        import tempfile
+
+        src = tempfile.NamedTemporaryFile(suffix=ext, delete=False)
+        try:
+            src.write(file_bytes)
+            src.close()
+            tmp_out = dest_path + '.tmp.wav'
+            proc = subprocess.run(
+                ['ffmpeg', '-y', '-loglevel', 'error', '-i', src.name,
+                 '-ar', '8000', '-ac', '1', '-acodec', 'pcm_s16le', tmp_out],
+                capture_output=True, text=True, timeout=120,
+            )
+            if proc.returncode != 0:
+                if os.path.exists(tmp_out):
+                    os.remove(tmp_out)
+                logger.warning('upload_audio: ffmpeg falló: %s', proc.stderr[-500:])
+                return 'El archivo no es un audio válido o está dañado (no se pudo convertir).'
+            os.replace(tmp_out, dest_path)
+            os.chmod(dest_path, 0o664)
+            return None
+        except FileNotFoundError:
+            # Sin ffmpeg: guardar tal cual (puede no reproducirse si no es 8 kHz mono)
+            with open(dest_path, 'wb') as fh:
+                fh.write(file_bytes)
+            return None
+        except subprocess.TimeoutExpired:
+            return 'La conversión del audio tardó demasiado. Use un archivo más corto.'
+        finally:
+            try:
+                os.remove(src.name)
+            except OSError:
+                pass
+
     @action(detail=False, methods=['post'])
     def upload_audio(self, request):
         """
@@ -631,20 +672,33 @@ class IVRViewSet(viewsets.ModelViewSet):
         if not file_bytes:
             return Response({'detail': 'El archivo está vacío.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Asterisk solo reproduce WAV PCM 16 bits / 8 kHz / mono; WAV de otra
+        # calidad o MP3 se convierten con ffmpeg. gsm/ulaw/alaw/sln se guardan tal cual.
+        convert = ext in {'.wav', '.mp3'}
+        out_ext = '.wav' if convert else ext
+
         for target_dir in target_dirs:
             try:
                 os.makedirs(target_dir, exist_ok=True)
-                candidate = os.path.join(target_dir, f'{base_name}{ext}')
-                with open(candidate, 'wb+') as destination:
-                    destination.write(file_bytes)
+                candidate = os.path.join(target_dir, f'{base_name}{out_ext}')
+                if convert:
+                    error = self._convert_for_asterisk(file_bytes, ext, candidate)
+                    if error:
+                        return Response({'detail': error}, status=status.HTTP_400_BAD_REQUEST)
+                else:
+                    with open(candidate, 'wb+') as destination:
+                        destination.write(file_bytes)
                 target_path = candidate
                 break
             except Exception as e:
                 last_error = str(e)
 
         if not target_path:
+            logger.error('upload_audio: no se pudo escribir en %s: %s', target_dirs, last_error)
             return Response(
-                {'detail': f'No se pudo guardar el audio en rutas de Asterisk. Error: {last_error or "desconocido"}'},
+                {'detail': 'No se pudo guardar el audio: la carpeta de audios de Asterisk no '
+                           'tiene permisos de escritura para el backend. Reinicie el contenedor '
+                           f'de Asterisk para que la cree. Detalle: {last_error or "desconocido"}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
