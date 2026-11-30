@@ -122,6 +122,22 @@
             <UButton size="xs" :loading="amd.saving" :disabled="!amdDirty" @click="saveAmd">Guardar AMD</UButton>
             <p class="text-xs text-gray-400">Se aplica al reiniciar la campaña (pausar y reanudar).</p>
           </div>
+
+          <!-- Agentes asignados -->
+          <div class="mt-4 pt-4 border-t border-gray-100 space-y-3">
+            <span class="text-sm font-medium text-gray-700">Agentes asignados</span>
+            <USelectMenu
+              v-model="agentSel.ids"
+              :options="agentOptions"
+              multiple
+              searchable
+              value-attribute="value"
+              option-attribute="label"
+              placeholder="Seleccionar agentes"
+            />
+            <UButton size="xs" :loading="agentSel.saving" :disabled="!agentsDirty" @click="saveAgents">Guardar agentes</UButton>
+            <p class="text-xs text-gray-400">Se agregan también a la cola de la campaña. Para quitarlos de la cola, edítela en Colas.</p>
+          </div>
         </UCard>
 
         <!-- Progreso + llamadas recientes -->
@@ -262,7 +278,49 @@ watch(campaign, (c: any) => {
   amd.enabled = !!c.amd_enabled
   amd.action = c.amd_action || 'hangup'
   amd.message = c.amd_message || ''
+  agentSel.ids = [...(c.agent_ids || [])]
 })
+
+// Agentes asignados a la campaña
+const agentOptions = ref<{ label: string; value: number }[]>([])
+const agentSel = reactive({ ids: [] as number[], saving: false })
+const agentsDirty = computed(() => !!campaign.value && (
+  JSON.stringify([...agentSel.ids].sort((a, b) => a - b))
+  !== JSON.stringify([...(campaign.value.agent_ids || [])].sort((a: number, b: number) => a - b))))
+
+const loadAgentOptions = async () => {
+  const agents: any[] = []
+  try {
+    for (let page = 1; page <= 20; page++) {
+      const res = await $fetch<any>('/api/agents/', { headers: authHeaders(), query: { page } })
+      if (Array.isArray(res)) {
+        agents.push(...res)
+        break
+      }
+      agents.push(...(res?.results ?? []))
+      if (!res?.next) break
+    }
+  } catch (err) {
+    console.error('Error loading agents:', err)
+  }
+  agentOptions.value = agents.map((a: any) => ({
+    label: `${a.user_details?.name || a.agent_id} (${a.sip_extension})`,
+    value: a.id
+  }))
+}
+
+async function saveAgents() {
+  agentSel.saving = true
+  try {
+    campaign.value = await $fetch<any>(`/api/campaigns/${route.params.id}/`, {
+      method: 'PATCH', headers: authHeaders(),
+      body: { agent_ids: agentSel.ids },
+    })
+    toast.add({ title: 'Agentes de la campaña guardados', color: 'green' })
+  } catch (err: any) {
+    toast.add({ title: 'No se pudo guardar', description: apiErrorMessage(err, 'No se pudo guardar'), color: 'red' })
+  } finally { agentSel.saving = false }
+}
 
 const loadCampaign = async () => {
   try {
@@ -329,6 +387,7 @@ const startCampaign = async () => {
 }
 
 onMounted(async () => {
+  loadAgentOptions()
   await loadCampaign()
   await loadCalls()
 })

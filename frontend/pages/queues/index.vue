@@ -82,6 +82,7 @@
               <th class="px-4 py-3 text-left font-semibold">Estrategia</th>
               <th class="px-4 py-3 text-left font-semibold">Timeout</th>
               <th class="px-4 py-3 text-left font-semibold">Máx. Espera</th>
+              <th class="px-4 py-3 text-left font-semibold">Agentes</th>
               <th class="px-4 py-3 text-left font-semibold">Estado</th>
               <th class="px-4 py-3 text-center font-semibold">Acciones</th>
             </tr>
@@ -95,6 +96,7 @@
               </td>
               <td class="px-4 py-3">{{ queue.timeout }}s</td>
               <td class="px-4 py-3">{{ queue.max_wait_time }}s</td>
+              <td class="px-4 py-3">{{ queue.agent_ids?.length || 0 }}</td>
               <td class="px-4 py-3">
                 <UBadge :color="queue.is_active ? 'green' : 'gray'" variant="subtle">
                   {{ queue.is_active ? 'Activa' : 'Inactiva' }}
@@ -117,7 +119,7 @@
               </td>
             </tr>
             <tr v-if="filteredQueues.length === 0 && !loading">
-              <td colspan="7" class="px-4 py-8 text-center text-gray-500">
+              <td colspan="8" class="px-4 py-8 text-center text-gray-500">
                 No hay colas configuradas
               </td>
             </tr>
@@ -325,6 +327,31 @@
               </div>
             </div>
           </template>
+
+          <!-- ===== TAB 4: AGENTES ===== -->
+          <template #agentes>
+            <div class="space-y-5 py-4">
+              <UFormGroup label="Agentes que atienden la cola" help="Los agentes seleccionados timbrarán cuando entre una llamada a esta cola">
+                <USelectMenu
+                  v-model="form.agent_ids"
+                  :options="agentOptions"
+                  multiple
+                  searchable
+                  value-attribute="value"
+                  option-attribute="label"
+                  placeholder="Seleccionar agentes"
+                />
+              </UFormGroup>
+
+              <UAlert
+                v-if="!form.agent_ids.length"
+                icon="i-heroicons-exclamation-triangle"
+                color="yellow"
+                variant="subtle"
+                description="Sin agentes asignados, las llamadas quedan esperando en la cola sin que timbre nadie."
+              />
+            </div>
+          </template>
         </UTabs>
 
         <template #footer>
@@ -368,6 +395,7 @@ interface QueueItem {
   service_level: number
   wrap_up_time: number
   is_active: boolean
+  agent_ids: number[]
 }
 
 const strategyOptions = [
@@ -396,8 +424,34 @@ const { apiFetch } = useApi()
 const queueTabs = [
   { slot: 'basica', label: 'Información Básica', icon: 'i-heroicons-queue-list' },
   { slot: 'tiempos', label: 'Tiempos y Límites', icon: 'i-heroicons-clock' },
-  { slot: 'anuncios', label: 'Anuncios y Música', icon: 'i-heroicons-speaker-wave' }
+  { slot: 'anuncios', label: 'Anuncios y Música', icon: 'i-heroicons-speaker-wave' },
+  { slot: 'agentes', label: 'Agentes', icon: 'i-heroicons-user-group' }
 ]
+
+// Agentes disponibles para asignar a la cola
+const agentOptions = ref<{ label: string; value: number }[]>([])
+
+const loadAgentOptions = async () => {
+  const items: any[] = []
+  for (let page = 1; page <= 20; page++) {
+    const { data, error: fetchError } = await apiFetch<any>('/agents/', { query: { page } })
+    if (fetchError.value) {
+      console.error('Error loading agents:', fetchError.value)
+      break
+    }
+    const raw = data.value
+    if (Array.isArray(raw)) {
+      items.push(...raw)
+      break
+    }
+    items.push(...(raw?.results || []))
+    if (!raw?.next) break
+  }
+  agentOptions.value = items.map((a: any) => ({
+    label: `${a.user_details?.name || a.agent_id} (${a.sip_extension})`,
+    value: a.id
+  }))
+}
 
 const defaultForm = () => ({
   name: '',
@@ -414,7 +468,8 @@ const defaultForm = () => ({
   max_callers: 0,
   service_level: 60,
   wrap_up_time: 0,
-  is_active: true
+  is_active: true,
+  agent_ids: [] as number[]
 })
 
 const form = ref(defaultForm())
@@ -440,7 +495,7 @@ const openCreateModal = () => {
 }
 
 const editQueue = (queue: QueueItem) => {
-  form.value = { ...queue }
+  form.value = { ...queue, agent_ids: [...(queue.agent_ids || [])] }
   editingId.value = queue.id
   isModalOpen.value = true
 }
@@ -504,5 +559,8 @@ const resetForm = () => {
   editingId.value = null
 }
 
-onMounted(() => loadQueues())
+onMounted(() => {
+  loadQueues()
+  loadAgentOptions()
+})
 </script>

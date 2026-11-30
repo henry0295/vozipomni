@@ -3,7 +3,7 @@ from apps.users.models import User
 from apps.campaigns.models import Campaign, CampaignDisposition, CampaignForm
 from apps.agents.models import Agent
 from apps.contacts.models import Contact, ContactList
-from apps.queues.models import Queue
+from apps.queues.models import Queue, QueueMember
 from apps.telephony.models import Call, SIPTrunk
 from apps.recordings.models import Recording
 from apps.reports.models import Report
@@ -56,6 +56,15 @@ class CampaignDispositionSerializer(serializers.ModelSerializer):
                   'form', 'form_id']
 
 
+def _add_queue_members(queue, agents):
+    """Crea los QueueMember que falten para los agentes dados. Devuelve cuántos creó."""
+    existing = set(queue.members.values_list('agent_id', flat=True))
+    new = [QueueMember(queue=queue, agent=a) for a in agents if a.pk not in existing]
+    if new:
+        QueueMember.objects.bulk_create(new)
+    return len(new)
+
+
 class CampaignSerializer(serializers.ModelSerializer):
     dispositions = CampaignDispositionSerializer(many=True, read_only=True)
     success_rate = serializers.ReadOnlyField()
@@ -64,11 +73,49 @@ class CampaignSerializer(serializers.ModelSerializer):
         queryset=CampaignForm.objects.all(), source='form',
         write_only=True, required=False, allow_null=True
     )
+    # Agentes asignados a la campaña (Agent.campaigns); se devuelve en to_representation
+    agent_ids = serializers.PrimaryKeyRelatedField(
+        queryset=Agent.objects.all(), many=True, required=False, write_only=True
+    )
     
     class Meta:
         model = Campaign
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at', 'total_contacts', 'contacted', 'successful']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['agent_ids'] = [a.id for a in instance.agents.all()]
+        return data
+
+    def create(self, validated_data):
+        agents = validated_data.pop('agent_ids', None)
+        campaign = super().create(validated_data)
+        if agents is not None:
+            campaign.agents.set(agents)
+        if agents or campaign.queue_id:
+            self._propagate_to_queue(campaign)
+        return campaign
+
+    def update(self, instance, validated_data):
+        old_queue_id = instance.queue_id
+        agents = validated_data.pop('agent_ids', None)
+        instance = super().update(instance, validated_data)
+        if agents is not None:
+            instance.agents.set(agents)
+        if agents is not None or instance.queue_id != old_queue_id:
+            self._propagate_to_queue(instance)
+        return instance
+
+    def _propagate_to_queue(self, campaign):
+        """Agrega los agentes de la campaña a su cola. Nunca quita miembros:
+        la cola puede servir a otras campañas o tener miembros puestos a mano."""
+        if not campaign.queue_id:
+            return
+        if _add_queue_members(campaign.queue, list(campaign.agents.all())) > 0:
+            from django.db import transaction
+            from apps.telephony.signals import sync_asterisk_now
+            transaction.on_commit(sync_asterisk_now)
     
     def validate(self, attrs):
         """Validar datos de campaña"""
@@ -460,6 +507,10 @@ class ContactListSerializer(serializers.ModelSerializer):
 class QueueSerializer(serializers.ModelSerializer):
     # Opcional: si llega vacío se asigna el siguiente libre del rango de colas
     extension = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    # Agentes miembros de la cola (QueueMember); se devuelve en to_representation
+    agent_ids = serializers.PrimaryKeyRelatedField(
+        queryset=Agent.objects.all(), many=True, required=False, write_only=True
+    )
 
     class Meta:
         model = Queue
@@ -484,6 +535,36 @@ class QueueSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({'extension': msg})
         attrs['extension'] = ext
         return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['agent_ids'] = [m.agent_id for m in instance.members.all()]
+        return data
+
+    def create(self, validated_data):
+        agents = validated_data.pop('agent_ids', None)
+        queue = super().create(validated_data)
+        self._set_members(queue, agents)
+        return queue
+
+    def update(self, instance, validated_data):
+        agents = validated_data.pop('agent_ids', None)
+        queue = super().update(instance, validated_data)
+        self._set_members(queue, agents)
+        return queue
+
+    def _set_members(self, queue, agents):
+        """Deja como miembros de la cola exactamente los agentes indicados.
+        Si no llega el campo (PATCH parcial) no toca los miembros."""
+        if agents is None:
+            return
+        from django.db import transaction
+        from apps.telephony.signals import sync_asterisk_now
+        keep = {a.pk for a in agents}
+        # Los que siguen conservan penalización y estadísticas
+        queue.members.exclude(agent_id__in=keep).delete()
+        _add_queue_members(queue, agents)
+        transaction.on_commit(sync_asterisk_now)
 
 
 class CallSerializer(serializers.ModelSerializer):

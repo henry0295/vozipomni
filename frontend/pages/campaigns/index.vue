@@ -223,6 +223,18 @@
                 </UFormGroup>
               </div>
 
+              <UFormGroup label="Agentes asignados" help="Si la campaña tiene cola, estos agentes se agregan también a la cola (para quitarlos de la cola edítela en Colas)">
+                <USelectMenu
+                  v-model="newCampaign.agent_ids"
+                  :options="agentOptions"
+                  multiple
+                  searchable
+                  value-attribute="value"
+                  option-attribute="label"
+                  placeholder="Seleccionar agentes"
+                />
+              </UFormGroup>
+
               <UAlert 
                 icon="i-heroicons-information-circle" 
                 color="blue" 
@@ -355,6 +367,7 @@ const emptyForm = () => ({
   amd_enabled: false,
   amd_action: 'hangup',
   amd_message: '',
+  agent_ids: [] as number[],
 })
 
 const newCampaign = ref(emptyForm())
@@ -475,6 +488,7 @@ const combinationHint = computed(() => {
 
 const queueOptions = ref<{ label: string; value: number }[]>([])
 const contactListOptions = ref<{ label: string; value: number }[]>([])
+const agentOptions = ref<{ label: string; value: number }[]>([])
 const campaigns = ref<any[]>([])
 
 const filteredCampaigns = computed(() => {
@@ -544,6 +558,26 @@ const loadOptions = async () => {
   const lists = Array.isArray(listsRes) ? listsRes : (listsRes?.results ?? [])
   queueOptions.value = queues.map((q: any) => ({ label: q.name, value: q.id }))
   contactListOptions.value = lists.map((l: any) => ({ label: l.name, value: l.id }))
+
+  // Agentes (paginado DRF: se recorren las páginas)
+  const agents: any[] = []
+  try {
+    for (let page = 1; page <= 20; page++) {
+      const res = await $fetch<any>('/api/agents/', { headers: authHeaders(), query: { page } })
+      if (Array.isArray(res)) {
+        agents.push(...res)
+        break
+      }
+      agents.push(...(res?.results ?? []))
+      if (!res?.next) break
+    }
+  } catch (err) {
+    console.error('Error loading agents:', err)
+  }
+  agentOptions.value = agents.map((a: any) => ({
+    label: `${a.user_details?.name || a.agent_id} (${a.sip_extension})`,
+    value: a.id
+  }))
 }
 
 const openCreateModal = () => {

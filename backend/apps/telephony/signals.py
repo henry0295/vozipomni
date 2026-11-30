@@ -18,17 +18,29 @@ logger = logging.getLogger(__name__)
 
 # Flag para evitar re-entrancia de sincronización
 _sync_lock = threading.Lock()
+# Marca una sincronización pendiente pedida mientras otra estaba en curso
+_sync_pending = threading.Event()
 
 
 def _sync_asterisk_config():
-    """
-    Regenera TODA la config de Asterisk y recarga.
-    Se ejecuta en un thread separado para no bloquear el request HTTP.
-    """
-    if not _sync_lock.acquire(blocking=False):
-        logger.debug("Sincronización ya en curso, omitiendo")
-        return
+    """Regenera TODA la config de Asterisk y recarga. Si ya hay una sincronización
+    en curso, la marca como pendiente para que ese hilo la repita al terminar.
+    Se ejecuta en un thread separado para no bloquear el request HTTP."""
+    _sync_pending.set()
+    while _sync_pending.is_set():
+        if not _sync_lock.acquire(blocking=False):
+            logger.debug("Sincronización en curso; se repetirá al terminar")
+            return
+        try:
+            while _sync_pending.is_set():
+                _sync_pending.clear()
+                _run_asterisk_sync()
+        finally:
+            _sync_lock.release()
 
+
+def _run_asterisk_sync():
+    """Regenera TODA la config de Asterisk y recarga (una pasada)."""
     try:
         from .pjsip_config_generator import PJSIPConfigGenerator
         from .asterisk_config import AsteriskConfigGenerator
@@ -59,8 +71,6 @@ def _sync_asterisk_config():
 
     except Exception as e:
         logger.error(f"✗ Error sincronizando config Asterisk: {e}")
-    finally:
-        _sync_lock.release()
 
 
 def sync_asterisk_now():
