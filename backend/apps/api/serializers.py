@@ -181,6 +181,12 @@ class AgentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'username': 'Se requiere un nombre de usuario para crear un nuevo agente'
             })
+        ext = attrs.get('sip_extension')
+        if ext:
+            from apps.telephony.numbering import conflict
+            msg = conflict(ext, 'agent', getattr(self.instance, 'pk', None))
+            if msg:
+                raise serializers.ValidationError({'sip_extension': msg})
         return attrs
     
     def create(self, validated_data):
@@ -452,10 +458,32 @@ class ContactListSerializer(serializers.ModelSerializer):
 
 
 class QueueSerializer(serializers.ModelSerializer):
+    # Opcional: si llega vacío se asigna el siguiente libre del rango de colas
+    extension = serializers.CharField(max_length=20, required=False, allow_blank=True)
+
     class Meta:
         model = Queue
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
+
+    def validate(self, attrs):
+        from apps.telephony.numbering import conflict, next_free
+        ext = str(attrs.get('extension') or '').strip()
+        if not ext:
+            if self.instance and 'extension' not in attrs:
+                return attrs
+            try:
+                ext = next_free('queue')
+            except ValueError as exc:
+                raise serializers.ValidationError({'extension': str(exc)})
+        elif not ext.isdigit():
+            raise serializers.ValidationError({'extension': 'La extensión solo puede contener dígitos'})
+        else:
+            msg = conflict(ext, 'queue', getattr(self.instance, 'pk', None))
+            if msg:
+                raise serializers.ValidationError({'extension': msg})
+        attrs['extension'] = ext
+        return attrs
 
 
 class CallSerializer(serializers.ModelSerializer):

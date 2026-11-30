@@ -161,10 +161,34 @@ class SIPTrunkSerializer(serializers.ModelSerializer):
 
 
 class IVRSerializer(serializers.ModelSerializer):
+    # Vacío = se asigna automáticamente el siguiente número libre del rango de IVR (8000-8999)
+    extension = serializers.CharField(max_length=20, required=False, allow_blank=True)
+
     class Meta:
         model = IVR
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
+
+    def validate_extension(self, value):
+        from .numbering import conflict
+        value = (value or '').strip()
+        if value and not value.isdigit():
+            raise serializers.ValidationError('Use solo números')
+        msg = conflict(value, 'ivr', getattr(self.instance, 'pk', None))
+        if msg:
+            raise serializers.ValidationError(msg)
+        return value
+
+    def _assign_extension(self, attrs):
+        if not attrs.get('extension') and not (self.instance and self.instance.extension):
+            from .numbering import next_free
+            try:
+                attrs['extension'] = next_free('ivr')
+            except ValueError as e:
+                raise serializers.ValidationError({'extension': str(e)})
+        elif 'extension' in attrs and not attrs['extension'] and self.instance:
+            attrs['extension'] = self.instance.extension
+        return attrs
 
     def validate_menu_options(self, value):
         """Normaliza opciones legacy de IVR y valida estructura nueva."""
@@ -245,6 +269,7 @@ class IVRSerializer(serializers.ModelSerializer):
         raise serializers.ValidationError({source_label: f'Tipo de destino no soportado: {dest_type}'})
 
     def validate(self, attrs):
+        attrs = self._assign_extension(attrs)
         ivr_extension = str(attrs.get('extension', getattr(self.instance, 'extension', ''))).strip()
         welcome_message = str(attrs.get('welcome_message', getattr(self.instance, 'welcome_message', ''))).strip()
 
@@ -315,6 +340,13 @@ class ExtensionSerializer(serializers.ModelSerializer):
         """Validar y generar valores por defecto"""
         import secrets
         import string
+        from .numbering import conflict
+
+        number = attrs.get('extension')
+        if number:
+            msg = conflict(number, 'extension', getattr(self.instance, 'pk', None))
+            if msg:
+                raise serializers.ValidationError({'extension': msg})
         
         # Si no se proporciona contraseña, generar una automáticamente
         if not attrs.get('secret'):

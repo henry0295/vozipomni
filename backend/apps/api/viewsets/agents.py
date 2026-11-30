@@ -302,19 +302,15 @@ class AgentViewSet(viewsets.ModelViewSet):
             else:
                 break
         
-        # Obtener última extensión
-        last_extension = Agent.objects.order_by('-sip_extension').first()
-        if last_extension and last_extension.sip_extension:
-            try:
-                next_extension = str(int(last_extension.sip_extension) + 1)
-            except (ValueError, TypeError):
-                next_extension = "100"
-        else:
-            next_extension = "100"
-        
-        # Verificar que la extensión no exista (buscar huecos)
-        while Agent.objects.filter(sip_extension=next_extension).exists():
-            next_extension = str(int(next_extension) + 1)
+        # Siguiente extensión numérica libre (>=100) que no use ningún agente,
+        # extensión PBX, IVR o cola, ni un número reservado
+        from apps.telephony.numbering import used_numbers, RESERVED
+        used = used_numbers()
+        agent_nums = [int(x) for x in Agent.objects.values_list('sip_extension', flat=True) if str(x).isdigit()]
+        candidate = max([n + 1 for n in agent_nums if n < 6000] + [100])
+        while str(candidate) in used or str(candidate) in RESERVED:
+            candidate += 1
+        next_extension = str(candidate)
         
         return Response({
             'agent_id': next_agent_id,

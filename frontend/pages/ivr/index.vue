@@ -138,8 +138,8 @@
                   <UInput v-model="form.name" placeholder="IVR Principal" />
                 </UFormGroup>
 
-                <UFormGroup label="Extensión" required help="Número de extensión del IVR">
-                  <UInput v-model="form.extension" placeholder="100" />
+                <UFormGroup label="Extensión" help="Déjelo vacío para asignar automáticamente el siguiente libre (rango 8000-8999). No puede coincidir con agentes, extensiones ni colas.">
+                  <UInput v-model="form.extension" placeholder="Automático" />
                 </UFormGroup>
               </div>
 
