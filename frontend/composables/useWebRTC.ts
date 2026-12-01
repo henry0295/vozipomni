@@ -12,6 +12,16 @@ let _credentialsTimer: any = null
 
 export const NO_SIP_EXTENSION_ERROR = 'Su usuario no tiene extensión SIP'
 
+// El navegador solo permite usar el micrófono en páginas HTTPS (o localhost).
+// Por http:// JsSIP falla al contestar con el genérico "WebRTC Error".
+export const MIC_INSECURE_MSG =
+  'El micrófono no está disponible: abra la consola por https:// (el navegador bloquea el micrófono en páginas http://).'
+
+function micAvailable(): boolean {
+  if (typeof window === 'undefined') return true
+  return window.isSecureContext !== false && !!navigator.mediaDevices?.getUserMedia
+}
+
 interface WebRTCCredentials {
   ice_servers: RTCIceServer[]
   ws_ticket: string
@@ -291,7 +301,7 @@ export const useWebRTC = () => {
       if (data.originator !== 'local') {
         lastCallError.value = statusCode
           ? `Llamada rechazada (${statusCode} ${reasonPhrase})`
-          : `Llamada fallida: ${cause}`
+          : (!micAvailable() ? MIC_INSECURE_MSG : `Llamada fallida: ${cause}`)
       }
       handleCallEnded()
     })
@@ -354,6 +364,9 @@ export const useWebRTC = () => {
     if (currentSession.value) {
       return { success: false, error: 'Call already in progress' }
     }
+    if (!micAvailable()) {
+      return { success: false, error: MIC_INSECURE_MSG }
+    }
 
     try {
       const options = {
@@ -376,6 +389,9 @@ export const useWebRTC = () => {
   const answer = () => {
     if (!currentSession.value) {
       return { success: false, error: 'No incoming call' }
+    }
+    if (!micAvailable()) {
+      return { success: false, error: MIC_INSECURE_MSG }
     }
 
     try {
