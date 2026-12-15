@@ -284,8 +284,8 @@ class AsteriskConfigGenerator:
                 config.extend([
                     f"exten => {route.did},1,NoOp(DID: {route.description})",
                     f" same => n,Set(CALLERID(name)=${{CALLERID(num)}})",
-                    f" same => n,Set(__DID_NUMBER={route.did})",
-                    f" same => n,MixMonitor(${{STRFTIME(${{EPOCH}},,%Y%m%d-%H%M%S)}}_${{UNIQUEID}}_{route.did}_${{CALLERID(num)}}.wav,ab)",
+                    " same => n,Set(__DID_NUMBER=${EXTEN})",
+                    " same => n,MixMonitor(${STRFTIME(${EPOCH},,%Y%m%d-%H%M%S)}_${UNIQUEID}_${EXTEN}_${CALLERID(num)}.wav,ab)",
                 ])
                 
                 self._append_inbound_destination(config, route)
