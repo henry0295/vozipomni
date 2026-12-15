@@ -45,6 +45,15 @@ if [ -d /usr/share/asterisk-sounds ] && [ ! -f "$SOUNDS_MARK" ]; then
     echo "  [entrypoint] ✓ Locuciones instaladas"
 fi
 
+# 0d. Música en espera por defecto: el volumen asterisk_lib oculta /var/lib/asterisk/moh.
+#     Se copia solo si la carpeta no tiene audios (no pisa música propia).
+mkdir -p /var/lib/asterisk/moh
+if [ -d /usr/share/asterisk-moh ] && [ -z "$(ls -A /var/lib/asterisk/moh 2>/dev/null)" ]; then
+    cp -rn /usr/share/asterisk-moh/. /var/lib/asterisk/moh/ 2>/dev/null || true
+    echo "  [entrypoint] ✓ Música en espera por defecto instalada"
+fi
+chown -R asterisk:asterisk /var/lib/asterisk/moh 2>/dev/null || true
+
 # -------------------------------------------------------
 # 1. Placeholders vacíos para archivos dinámicos
 #    (evita que #include/#tryinclude falle al primer arranque)

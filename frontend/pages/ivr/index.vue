@@ -224,17 +224,57 @@
                 description="Configura reintentos, audios y destinos de fallback para timeout y opción inválida."
               />
 
-              <UFormGroup label="Spoken (Audio adicional)" help="Playback opcional antes del menú principal. Ej: custom/ivr-spoken-principal">
-                <UInput v-model="form.spoken" placeholder="custom/ivr-spoken-principal" />
+              <UFormGroup label="Audio del menú" help="Audio con las opciones (&quot;marque 1 para ventas...&quot;). Se repite en cada reintento y el cliente puede marcar mientras suena.">
+                  <USelectMenu
+                    v-if="audioCatalogOptions.length"
+                    v-model="form.menu_message"
+                    :options="optionalAudioOptions"
+                    value-attribute="value"
+                    option-attribute="label"
+                    searchable
+                    placeholder="Seleccione el audio del menú"
+                  />
+                  <UInput v-else v-model="form.menu_message" placeholder="custom/nombre-audio" />
+              </UFormGroup>
+
+              <UFormGroup label="Spoken (Audio adicional)" help="Audio opcional que suena una sola vez antes del menú.">
+                  <USelectMenu
+                    v-if="audioCatalogOptions.length"
+                    v-model="form.spoken"
+                    :options="optionalAudioOptions"
+                    value-attribute="value"
+                    option-attribute="label"
+                    searchable
+                    placeholder="Sin audio adicional"
+                  />
+                  <UInput v-else v-model="form.spoken" placeholder="custom/nombre-audio" />
               </UFormGroup>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <UFormGroup label="Mensaje - Opción Inválida" help="Se reproduce cuando presionan una opción incorrecta">
-                  <UInput v-model="form.invalid_message" placeholder="Opción no válida, intente nuevamente" />
+                <UFormGroup label="Audio - Opción Inválida" help="Audio cargado que suena cuando marcan una opción incorrecta. Vacío = locución del sistema.">
+                  <USelectMenu
+                    v-if="audioCatalogOptions.length"
+                    v-model="form.invalid_message"
+                    :options="optionalAudioOptions"
+                    value-attribute="value"
+                    option-attribute="label"
+                    searchable
+                    placeholder="Locución del sistema"
+                  />
+                  <UInput v-else v-model="form.invalid_message" placeholder="custom/nombre-audio" />
                 </UFormGroup>
 
-                <UFormGroup label="Mensaje - Timeout" help="Se reproduce cuando no presionan ninguna opción">
-                  <UInput v-model="form.timeout_message" placeholder="Se agotó el tiempo de respuesta" />
+                <UFormGroup label="Audio - Timeout" help="Audio cargado que suena cuando no marcan nada. Vacío = se repite el menú.">
+                  <USelectMenu
+                    v-if="audioCatalogOptions.length"
+                    v-model="form.timeout_message"
+                    :options="optionalAudioOptions"
+                    value-attribute="value"
+                    option-attribute="label"
+                    searchable
+                    placeholder="Sin audio"
+                  />
+                  <UInput v-else v-model="form.timeout_message" placeholder="custom/nombre-audio" />
                 </UFormGroup>
               </div>
 
@@ -464,6 +504,7 @@ interface IVR {
   name: string
   extension: string
   welcome_message: string
+  menu_message?: string
   spoken: string
   invalid_message: string
   timeout_message: string
@@ -517,9 +558,10 @@ const form = ref({
   audio_source: 'internal',
   extension: '',
   welcome_message: '',
+  menu_message: '',
   spoken: '',
-  invalid_message: 'Opción no válida, intente nuevamente',
-  timeout_message: 'Se agotó el tiempo',
+  invalid_message: '',
+  timeout_message: '',
   timeout: 5,
   timeout_retries: 3,
   timeout_destination_type: 'queue',
@@ -578,6 +620,16 @@ const openCreateModal = () => {
   isModalOpen.value = true
 }
 
+const AUDIO_NAME_RE = /^[A-Za-z0-9_\-/]+(&[A-Za-z0-9_\-/]+)*$/
+const audioOrEmpty = (value?: string) => {
+  const v = (value || '').trim()
+  return AUDIO_NAME_RE.test(v) ? v : ''
+}
+const optionalAudioOptions = computed(() => [
+  { label: '— Ninguno —', value: '' },
+  ...audioCatalogOptions.value,
+])
+
 const editIVR = (ivr: IVR) => {
   const timeoutRetries = ivr.timeout_retries || ivr.max_attempts || 3
   const invalidRetries = ivr.invalid_retries || ivr.max_attempts || 3
@@ -585,7 +637,11 @@ const editIVR = (ivr: IVR) => {
     ...ivr,
     description: (ivr as any).description || '',
     audio_source: 'internal',
-    spoken: ivr.spoken || '',
+    // Los campos de audio solo admiten nombres de archivo; textos antiguos ("Se agotó el tiempo") se vacían
+    menu_message: audioOrEmpty(ivr.menu_message),
+    spoken: audioOrEmpty(ivr.spoken),
+    invalid_message: audioOrEmpty(ivr.invalid_message),
+    timeout_message: audioOrEmpty(ivr.timeout_message),
     timeout_retries: timeoutRetries,
     timeout_destination_type: ivr.timeout_destination_type || 'queue',
     timeout_destination: ivr.timeout_destination || '',
@@ -672,9 +728,10 @@ const resetForm = () => {
     audio_source: 'internal',
     extension: '',
     welcome_message: '',
+    menu_message: '',
     spoken: '',
-    invalid_message: 'Opción no válida, intente nuevamente',
-    timeout_message: 'Se agotó el tiempo',
+    invalid_message: '',
+    timeout_message: '',
     timeout: 5,
     timeout_retries: 3,
     timeout_destination_type: 'queue',

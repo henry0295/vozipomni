@@ -169,6 +169,32 @@ class IVRSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
 
+    @staticmethod
+    def _audio_name(value):
+        from .asterisk_config import is_valid_audio_name
+        value = (value or '').strip()
+        if value and not is_valid_audio_name(value):
+            raise serializers.ValidationError(
+                'Debe ser un audio cargado (p. ej. custom/bienvenida), no un texto. '
+                'Use solo letras, números, guiones y "/" (sin espacios ni tildes).'
+            )
+        return value
+
+    def validate_welcome_message(self, value):
+        return self._audio_name(value)
+
+    def validate_spoken(self, value):
+        return self._audio_name(value)
+
+    def validate_menu_message(self, value):
+        return self._audio_name(value)
+
+    def validate_invalid_message(self, value):
+        return self._audio_name(value)
+
+    def validate_timeout_message(self, value):
+        return self._audio_name(value)
+
     def validate_extension(self, value):
         from .numbering import conflict
         value = (value or '').strip()
@@ -427,7 +453,7 @@ class InboundRouteSerializer(serializers.ModelSerializer):
         cualquiera de los formatos. Se admiten 's' (sin DID) y patrones '_...'."""
         import re
         raw = (value or '').strip()
-        if raw == 's' or raw.startswith('_'):
+        if raw in ('s', '*') or raw.startswith('_'):
             return raw
         did = re.sub(r'[\s\-().]', '', raw).lstrip('+')
         if not did.isdigit():

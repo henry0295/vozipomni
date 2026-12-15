@@ -332,6 +332,12 @@ class IVR(models.Model):
         verbose_name='Spoken',
         help_text='Audio adicional (Playback) antes del menú. Ej: custom/ivr-spoken-principal'
     )
+    menu_message = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name='Audio del menú',
+        help_text='Audio con las opciones ("marque 1 para..."). Se repite en cada reintento y se puede interrumpir marcando.'
+    )
     invalid_message = models.CharField(max_length=500, blank=True, verbose_name='Mensaje opción inválida')
     timeout_message = models.CharField(max_length=500, blank=True, verbose_name='Mensaje timeout')
     

@@ -15,6 +15,33 @@ from .models import Extension, InboundRoute, OutboundRoute, Voicemail, MusicOnHo
 logger = logging.getLogger(__name__)
 
 
+
+import re as _re
+
+# Nombre de reproducción Asterisk: custom/bienvenida, es/vm-goodbye, a&b (concatenados)
+# DID especial de la ruta entrante "destino por defecto" (cualquier número sin ruta)
+DEFAULT_DID = '*'
+
+_AUDIO_NAME_RE = _re.compile(r'^[A-Za-z0-9_\-/]+(&[A-Za-z0-9_\-/]+)*$')
+
+
+def is_valid_audio_name(value):
+    """True si value es un nombre de audio válido para Playback/Background (no un texto libre)."""
+    return bool(value) and bool(_AUDIO_NAME_RE.match(value)) and '..' not in value
+
+
+def safe_audio(value, where=''):
+    """Devuelve el nombre de audio limpio, o '' si es texto libre (p. ej. 'Se agotó el tiempo'),
+    para no generar un Playback de un archivo inexistente que deja al cliente en silencio."""
+    value = (value or '').strip()
+    if not value:
+        return ''
+    if is_valid_audio_name(value):
+        return value
+    logger.warning('Audio inválido ignorado en %s: %r (debe ser un nombre de archivo, no un texto)', where, value)
+    return ''
+
+
 class AsteriskConfigGenerator:
     """
     Genera archivos de configuración de Asterisk a partir de los modelos Django.
@@ -252,6 +279,8 @@ class AsteriskConfigGenerator:
             ])
             
             for route in inbound_routes:
+                if route.did == DEFAULT_DID:
+                    continue  # destino por defecto: va en [from-pstn-default] (abajo)
                 config.extend([
                     f"exten => {route.did},1,NoOp(DID: {route.description})",
                     f" same => n,Set(CALLERID(name)=${{CALLERID(num)}})",
@@ -259,31 +288,28 @@ class AsteriskConfigGenerator:
                     f" same => n,MixMonitor(${{STRFTIME(${{EPOCH}},,%Y%m%d-%H%M%S)}}_${{UNIQUEID}}_{route.did}_${{CALLERID(num)}}.wav,ab)",
                 ])
                 
-                if route.destination_type == 'extension':
-                    config.append(f" same => n,Dial(PJSIP/{route.destination},30,trg)")
-                    config.append(f" same => n,VoiceMail({route.destination}@default,u)")
-                elif route.destination_type == 'ivr':
-                    config.append(f" same => n,Goto(ivr-{route.destination},s,1)")
-                elif route.destination_type == 'queue':
-                    config.append(f" same => n,Queue({route.destination},tT,,,300)")
-                elif route.destination_type == 'voicemail':
-                    config.append(f" same => n,VoiceMail({route.destination}@default)")
-                elif route.destination_type == 'announcement':
-                    config.append(f" same => n,Playback({route.destination})")
-                elif route.destination_type == 'custom_destination':
-                    custom_dest = CustomDestination.objects.filter(name=route.destination, is_active=True).first()
-                    if custom_dest:
-                        config.append(
-                            f" same => n,Goto({custom_dest.context},{custom_dest.extension},{custom_dest.priority})"
-                        )
-                    else:
-                        config.append(f" same => n,NoOp(Custom Destination no encontrado: {route.destination})")
+                self._append_inbound_destination(config, route)
                 
                 config.extend([
                     " same => n,Hangup()",
                     "",
                 ])
         
+        # Destino por defecto para llamadas a números sin ruta (DID "*").
+        # El [from-pstn] estático salta aquí (DIALPLAN_EXISTS) antes del IVR 9000.
+        default_route = inbound_routes.filter(did=DEFAULT_DID).first()
+        if default_route:
+            config.extend([
+                "",
+                "; ====== DESTINO POR DEFECTO (números sin ruta) ======",
+                "[from-pstn-default]",
+                f"exten => s,1,NoOp(Destino por defecto: {default_route.description})",
+                " same => n,Set(CALLERID(name)=${CALLERID(num)})",
+                " same => n,MixMonitor(${STRFTIME(${EPOCH},,%Y%m%d-%H%M%S)}_${UNIQUEID}_${CALLERID(num)}_default.wav,ab)",
+            ])
+            self._append_inbound_destination(config, default_route)
+            config.extend([" same => n,Hangup()", ""])
+
         # Rutas salientes - RE-ABRIR contexto [from-internal]
         # Es necesario porque si hay rutas entrantes, el contexto activo es [from-pstn]
         outbound_routes = OutboundRoute.objects.filter(is_active=True).select_related('trunk').order_by('priority', 'name')
@@ -366,17 +392,23 @@ class AsteriskConfigGenerator:
                 " same => n,Answer()",
             ])
             
-            if ivr_obj.welcome_message:
-                config.append(f" same => n,Playback({ivr_obj.welcome_message})")
+            welcome = safe_audio(ivr_obj.welcome_message, f'IVR {ivr_obj.name} bienvenida')
+            spoken = safe_audio(ivr_obj.spoken, f'IVR {ivr_obj.name} spoken')
+            menu = safe_audio(getattr(ivr_obj, 'menu_message', ''), f'IVR {ivr_obj.name} menú')
+            # Sin audio de menú propio, el audio "spoken" hace de menú (se repite en reintentos)
+            if not menu and spoken:
+                menu, spoken = spoken, ''
 
-            if ivr_obj.spoken:
-                config.append(f" same => n,Playback({ivr_obj.spoken})")
-            
+            if welcome:
+                config.append(f" same => n,Playback({welcome})")
+            if spoken:
+                config.append(f" same => n,Playback({spoken})")
+
             config.extend([
                 f" same => n,Set(TIMEOUT(response)={ivr_obj.timeout})",
                 " same => n,Set(INVALID_ATTEMPTS=0)",
                 " same => n,Set(TIMEOUT_ATTEMPTS=0)",
-                " same => n(start),Background(main-menu)",
+                f" same => n(start),Background({menu})" if menu else " same => n(start),NoOp(IVR sin audio de menú)",
                 f" same => n,WaitExten({ivr_obj.timeout})",
             ])
             
@@ -397,10 +429,8 @@ class AsteriskConfigGenerator:
                     config.append(f" same => n,Hangup()")
             
             # Invalid option
-            if ivr_obj.invalid_message:
-                config.append(f"exten => i,1,Playback({ivr_obj.invalid_message})")
-            else:
-                config.append("exten => i,1,Playback(invalid)")
+            invalid_audio = safe_audio(ivr_obj.invalid_message, f'IVR {ivr_obj.name} inválido') or 'option-is-invalid'
+            config.append(f"exten => i,1,Playback({invalid_audio})")
             invalid_retries = getattr(ivr_obj, 'invalid_retries', ivr_obj.max_attempts)
             config.extend([
                 " same => n,Set(INVALID_ATTEMPTS=$[${INVALID_ATTEMPTS}+1])",
@@ -415,10 +445,11 @@ class AsteriskConfigGenerator:
             ])
             
             # Timeout
-            if ivr_obj.timeout_message:
-                config.append(f"exten => t,1,Playback({ivr_obj.timeout_message})")
+            timeout_audio = safe_audio(ivr_obj.timeout_message, f'IVR {ivr_obj.name} timeout')
+            if timeout_audio:
+                config.append(f"exten => t,1,Playback({timeout_audio})")
             else:
-                config.append("exten => t,1,Playback(vm-goodbye)")
+                config.append("exten => t,1,NoOp(Timeout sin audio)")
             timeout_retries = getattr(ivr_obj, 'timeout_retries', ivr_obj.max_attempts)
             config.extend([
                 " same => n,Set(TIMEOUT_ATTEMPTS=$[${TIMEOUT_ATTEMPTS}+1])",
@@ -435,6 +466,29 @@ class AsteriskConfigGenerator:
         
         return '\n'.join(config)
     
+    @staticmethod
+    def _append_inbound_destination(config, route):
+        """Pasos del dialplan hacia el destino de una ruta entrante."""
+        if route.destination_type == 'extension':
+            config.append(f" same => n,Dial(PJSIP/{route.destination},30,trg)")
+            config.append(f" same => n,VoiceMail({route.destination}@default,u)")
+        elif route.destination_type == 'ivr':
+            config.append(f" same => n,Goto(ivr-{route.destination},s,1)")
+        elif route.destination_type == 'queue':
+            config.append(f" same => n,Queue({route.destination},tT,,,300)")
+        elif route.destination_type == 'voicemail':
+            config.append(f" same => n,VoiceMail({route.destination}@default)")
+        elif route.destination_type == 'announcement':
+            config.append(f" same => n,Playback({route.destination})")
+        elif route.destination_type == 'custom_destination':
+            custom_dest = CustomDestination.objects.filter(name=route.destination, is_active=True).first()
+            if custom_dest:
+                config.append(
+                    f" same => n,Goto({custom_dest.context},{custom_dest.extension},{custom_dest.priority})"
+                )
+            else:
+                config.append(f" same => n,NoOp(Custom Destination no encontrado: {route.destination})")
+
     def generate_voicemail_conf(self):
         """
         Genera voicemail.conf con buzones de voz

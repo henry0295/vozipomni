@@ -73,7 +73,7 @@
           </thead>
           <tbody class="divide-y">
             <tr v-for="route in filteredRoutes" :key="route.id" class="hover:bg-gray-50 dark:hover:bg-gray-800">
-              <td class="px-4 py-3 font-mono font-semibold">{{ route.did }}</td>
+              <td class="px-4 py-3 font-mono font-semibold">{{ route.did === '*' ? '* (por defecto)' : route.did }}</td>
               <td class="px-4 py-3">{{ route.description }}</td>
               <td class="px-4 py-3">
                 <UBadge color="blue" variant="subtle">{{ getDestinationTypeLabel(route.destination_type) }}</UBadge>
@@ -165,7 +165,7 @@
               <div class="border border-gray-200 rounded-lg p-4 space-y-4">
                 <h4 class="font-medium text-gray-800">Número Telefónico</h4>
                 
-                <UFormGroup label="DID/Número" required help="Número entrante completo">
+                <UFormGroup label="DID/Número" required help="Número entrante (se guarda sin +57). Use * para el destino por defecto: llamadas a números sin ruta. Use s si el operador no envía número.">
                   <UInput v-model="form.did" placeholder="+573001234567" />
                 </UFormGroup>
               </div>

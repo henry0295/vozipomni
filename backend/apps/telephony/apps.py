@@ -57,6 +57,7 @@ class TelephonyConfig(AppConfig):
         """Registrar signal handlers cuando la app se carga"""
         from .signals import register_telephony_signals
         register_telephony_signals()
+        from . import references  # noqa: F401  (pre_save: renombrar IVR/cola actualiza rutas)
 
         # Sincronizar config Asterisk al iniciar (en background para no bloquear)
         import os

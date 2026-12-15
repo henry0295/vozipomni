@@ -65,6 +65,15 @@ RUN mkdir -p /opt/asterisk-sounds/en /opt/asterisk-sounds/es && \
     done && \
     test -f /opt/asterisk-sounds/es/ss-noservice.ulaw -o -f /opt/asterisk-sounds/en/ss-noservice.ulaw
 
+# Música en espera por defecto (clase [default] de musiconhold.conf). No es fatal:
+# si la descarga falla, la imagen se construye igual y la cola queda sin música.
+ARG ASTERISK_MOH_VERSION=2.03
+RUN mkdir -p /opt/asterisk-moh && \
+    for fmt in ulaw alaw; do \
+      wget -q -O - "https://downloads.asterisk.org/pub/telephony/sounds/releases/asterisk-moh-opsound-${fmt}-${ASTERISK_MOH_VERSION}.tar.gz" \
+        | tar -xz -C /opt/asterisk-moh || echo "AVISO: no se pudo descargar la música en espera (${fmt})"; \
+    done
+
 # ------- Runtime Stage -------
 FROM debian:bookworm-slim
 
@@ -118,6 +127,7 @@ RUN cp -rp /var/lib/asterisk/documentation /usr/share/asterisk-xml-docs
 
 # Locuciones del sistema (el entrypoint las copia a /var/lib/asterisk/sounds)
 COPY --from=builder /opt/asterisk-sounds/ /usr/share/asterisk-sounds/
+COPY --from=builder /opt/asterisk-moh/ /usr/share/asterisk-moh/
 
 # Crear directorios necesarios
 RUN mkdir -p /var/log/asterisk \
