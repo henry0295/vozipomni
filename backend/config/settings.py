@@ -181,6 +181,7 @@ PROTECTED_FILE_ROOTS = {
     str(PRIVATE_STORAGE_ROOT): '/_protected/private/',
     '/var/spool/asterisk/monitor': '/_protected/recordings/',
     '/app/recordings': '/_protected/legacy-recordings/',
+    '/var/spool/asterisk/voicemail': '/_protected/voicemail/',
 }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

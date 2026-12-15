@@ -35,3 +35,7 @@ class User(AbstractUser):
 
     def __str__(self):
         return f"{self.get_full_name()} ({self.username})"
+
+
+from .system_settings import SystemSettings  # noqa: E402,F401
+

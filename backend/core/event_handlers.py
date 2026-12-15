@@ -228,12 +228,17 @@ def on_call_completed(sender, call, disposition=None, duration=None, **kwargs):
 def on_ami_connection_lost(sender, error, **kwargs):
     """Registrar pérdida de conexión AMI y emitir alerta."""
     logger.error("AMI connection lost", extra={'error': str(error)}, exc_info=True)
-    # TODO: enviar alerta (email / Slack / PagerDuty)
+    from core.alerts import alert
+    alert('ami-down', 'Conexión con Asterisk (AMI) perdida',
+          f'El backend perdió la conexión AMI con Asterisk: {error}. '
+          'Las llamadas pueden no registrarse ni actualizar el estado de los agentes.')
 
 
 @receiver(ami_connection_restored)
 def on_ami_connection_restored(sender, **kwargs):
     logger.info("AMI connection restored")
+    from core.alerts import resolve
+    resolve('ami-down', 'La conexión AMI con Asterisk se restableció.')
 
 
 @receiver(circuit_breaker_opened)
@@ -242,7 +247,10 @@ def on_circuit_breaker_opened(sender, service, error_count, **kwargs):
         f"Circuit breaker opened for {service}",
         extra={'service': service, 'error_count': error_count},
     )
-    # TODO: enviar alerta
+    from core.alerts import alert
+    alert(f'circuit-{service}', f'Servicio {service} con fallos repetidos',
+          f'Se abrió el circuit breaker de {service} tras {error_count} errores seguidos. '
+          'Las peticiones a ese servicio se suspenden temporalmente.', level='warning')
 
 
 def register_event_handlers():

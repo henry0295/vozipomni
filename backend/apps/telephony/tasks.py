@@ -101,16 +101,87 @@ def sync_all_telephony_config_to_redis():
 def check_asterisk_health():
     from apps.telephony.asterisk_ami import AsteriskAMI
     from django.core.cache import cache
+    from core.alerts import alert, resolve
+    _check_disk_space()
     try:
         ami = AsteriskAMI()
         if ami.connect():
-            ami.disconnect()
+            try:
+                _check_trunk_registrations(ami)
+            finally:
+                ami.disconnect()
             cache.set('asterisk_health', {'status': 'connected'}, timeout=120)
+            # 2 fallos seguidos antes de alertar (evita avisos por un reinicio)
+            cache.delete('asterisk_health_failures')
+            resolve('asterisk-down', 'Asterisk volvió a responder por AMI.')
             return {'status': 'connected'}
     except Exception as e:
         logger.error(f"Health check error: {e}")
     cache.set('asterisk_health', {'status': 'disconnected'}, timeout=120)
+    failures = (cache.get('asterisk_health_failures') or 0) + 1
+    cache.set('asterisk_health_failures', failures, 3600)
+    if failures >= 2:
+        alert('asterisk-down', 'Asterisk no responde',
+              'El chequeo de salud no pudo conectar a Asterisk por AMI en los últimos 4 minutos. '
+              'No se están recibiendo ni realizando llamadas. Revise: docker ps | grep asterisk')
     return {'status': 'disconnected'}
+
+
+def _check_trunk_registrations(ami):
+    """Alerta si una troncal con registro queda Unregistered/Rejected en 2 chequeos seguidos."""
+    import re
+    from django.core.cache import cache
+    from core.alerts import alert, resolve
+    from apps.users.system_settings import SystemSettings
+    if not SystemSettings.load().get('alerts', {}).get('trunk_unregistered', True):
+        return
+    ami._send_command("Action: Command\r\nCommand: pjsip show registrations\r\n\r\n")
+    out = AsteriskAMI_strip(ami._read_command_response(timeout=5))
+    for line in out.splitlines():
+        m = re.match(r'\s*(\S+?)-reg-\d+/\S+\s+\S+\s+(Registered|Unregistered|Rejected|Failed|Stopped)', line)
+        if not m:
+            continue
+        trunk, state = m.group(1), m.group(2)
+        key = f'trunk-unreg-{trunk}'
+        if state == 'Registered':
+            cache.delete(key + ':count')
+            resolve(key, f'La troncal {trunk} volvió a registrarse.')
+            continue
+        count = (cache.get(key + ':count') or 0) + 1
+        cache.set(key + ':count', count, 3600)
+        if count >= 2:
+            alert(key, f'Troncal {trunk} sin registro',
+                  f'La troncal {trunk} está en estado {state}. No entrarán llamadas por ella. '
+                  'Revise usuario/clave, la IP pública (NAT) y el estado del proveedor.')
+
+
+def AsteriskAMI_strip(text):
+    from apps.telephony.asterisk_ami import AsteriskAMI
+    return AsteriskAMI._strip_ami_output_prefix(text)
+
+
+def _check_disk_space():
+    """Alerta si el disco de grabaciones/base de datos baja del mínimo configurado."""
+    import shutil
+    from core.alerts import alert, resolve
+    from apps.users.system_settings import SystemSettings
+    min_free = float(SystemSettings.load().get('alerts', {}).get('disk_min_free_percent', 10) or 0)
+    if min_free <= 0:
+        return
+    for path in ('/var/spool/asterisk', '/app'):
+        try:
+            usage = shutil.disk_usage(path)
+        except OSError:
+            continue
+        free_pct = usage.free * 100 / usage.total
+        key = f'disk-{path}'
+        if free_pct < min_free:
+            alert(key, 'Poco espacio en disco',
+                  f'{path}: queda {free_pct:.1f}% libre ({usage.free // (1024 ** 3)} GB). '
+                  'Si el disco se llena se dejan de grabar llamadas y la base de datos puede detenerse.',
+                  cooldown=6 * 3600)
+        else:
+            resolve(key, f'{path}: espacio libre recuperado ({free_pct:.1f}%).')
 
 
 @shared_task(name='apps.telephony.tasks.run_ami_cdr_listener')

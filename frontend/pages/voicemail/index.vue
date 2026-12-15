@@ -91,6 +91,13 @@
               <td class="px-4 py-3 text-center">
                 <UButton
                   variant="ghost"
+                  icon="i-heroicons-envelope"
+                  size="sm"
+                  title="Mensajes"
+                  @click="openMessages(voicemail)"
+                />
+                <UButton
+                  variant="ghost"
                   icon="i-heroicons-pencil"
                   size="sm"
                   @click="editVoicemail(voicemail)"
@@ -230,6 +237,46 @@
         </template>
       </UCard>
     </UModal>
+
+    <!-- Mensajes del buzón -->
+    <UModal v-model="messagesOpen" :ui="{ width: 'sm:max-w-3xl' }">
+      <UCard>
+        <template #header>
+          <div class="flex items-center justify-between">
+            <h3 class="text-lg font-semibold">Mensajes del buzón {{ messagesMailbox?.mailbox }}</h3>
+            <UButton icon="i-heroicons-x-mark" color="gray" variant="ghost" @click="closeMessages" />
+          </div>
+        </template>
+        <div v-if="messagesLoading" class="py-6 text-center text-gray-500">Cargando mensajes...</div>
+        <div v-else-if="!messages.length" class="py-6 text-center text-gray-500">El buzón no tiene mensajes</div>
+        <table v-else class="w-full text-sm">
+          <thead class="bg-gray-50 text-gray-600">
+            <tr>
+              <th class="px-3 py-2 text-left">Fecha</th>
+              <th class="px-3 py-2 text-left">De</th>
+              <th class="px-3 py-2 text-left">Duración</th>
+              <th class="px-3 py-2 text-left">Estado</th>
+              <th class="px-3 py-2"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in messages" :key="m.id" class="border-t">
+              <td class="px-3 py-2">{{ m.date }}</td>
+              <td class="px-3 py-2">{{ m.callerid }}</td>
+              <td class="px-3 py-2">{{ m.duration }} s</td>
+              <td class="px-3 py-2">
+                <UBadge :color="m.new ? 'sky' : 'gray'" variant="subtle">{{ m.new ? 'Nuevo' : 'Escuchado' }}</UBadge>
+              </td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">
+                <UButton variant="ghost" size="sm" icon="i-heroicons-play" :loading="playingId === m.id && audioLoading" @click="playMessage(m)" />
+                <UButton variant="ghost" size="sm" color="red" icon="i-heroicons-trash" @click="deleteMessage(m)" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <audio v-if="audioUrl" :src="audioUrl" controls autoplay class="w-full mt-4" />
+      </UCard>
+    </UModal>
   </div>
 </template>
 
@@ -265,6 +312,77 @@ const editingId = ref<number | null>(null)
 const activeTab = ref(0)
 
 const { apiFetch } = useApi()
+const http = useHttp()
+const toast = useToast()
+
+// ── Mensajes del buzón ──
+interface VoicemailMessage {
+  id: string
+  folder: string
+  callerid: string
+  date: string
+  duration: number
+  new: boolean
+}
+const messagesOpen = ref(false)
+const messagesLoading = ref(false)
+const messagesMailbox = ref<any>(null)
+const messages = ref<VoicemailMessage[]>([])
+const audioUrl = ref('')
+const audioLoading = ref(false)
+const playingId = ref('')
+
+const releaseAudio = () => {
+  if (audioUrl.value) URL.revokeObjectURL(audioUrl.value)
+  audioUrl.value = ''
+}
+
+const loadMessages = async () => {
+  if (!messagesMailbox.value) return
+  messagesLoading.value = true
+  const { data, error: msgError } = await apiFetch<any>(`/telephony/voicemail/${messagesMailbox.value.id}/messages/`)
+  messages.value = msgError.value ? [] : (data.value?.messages || [])
+  if (msgError.value) toast.add({ title: 'No se pudieron cargar los mensajes', color: 'red' })
+  messagesLoading.value = false
+}
+
+const openMessages = async (vm: any) => {
+  messagesMailbox.value = vm
+  messages.value = []
+  releaseAudio()
+  messagesOpen.value = true
+  await loadMessages()
+}
+
+const closeMessages = () => {
+  releaseAudio()
+  messagesOpen.value = false
+}
+
+const playMessage = async (m: VoicemailMessage) => {
+  releaseAudio()
+  playingId.value = m.id
+  audioLoading.value = true
+  try {
+    const { data } = await http.blob(`/telephony/voicemail/${messagesMailbox.value.id}/messages/${m.id}/audio/`)
+    audioUrl.value = URL.createObjectURL(data)
+  } catch (err) {
+    toast.add({ title: 'No se pudo reproducir', description: await http.blobErrorMessage(err, 'Audio no disponible'), color: 'red' })
+  } finally {
+    audioLoading.value = false
+  }
+}
+
+const deleteMessage = async (m: VoicemailMessage) => {
+  if (!confirm('¿Eliminar este mensaje de voz?')) return
+  const { error: delError } = await apiFetch(`/telephony/voicemail/${messagesMailbox.value.id}/messages/${m.id}/`, { method: 'DELETE' })
+  if (delError.value) {
+    toast.add({ title: 'No se pudo eliminar', color: 'red' })
+    return
+  }
+  releaseAudio()
+  await loadMessages()
+}
 
 const form = ref({
   mailbox: '',

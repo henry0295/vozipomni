@@ -10,6 +10,7 @@ from .security_views import (
     SecurityPolicyView, SecuritySummaryView,
 )
 from .webrtc_views import SipWsAuthView, WebRTCCredentialsView
+from .diagnostics_views import AmiTestView
 
 router = DefaultRouter()
 router.register(r'calls', CallViewSet, basename='call')
@@ -33,5 +34,6 @@ urlpatterns = [
     path('security/policy/test/', SecurityPolicyTestView.as_view(), name='security-policy-test'),
     path('security/policy/apply/', SecurityPolicyApplyView.as_view(), name='security-policy-apply'),
     path('security/summary/', SecuritySummaryView.as_view(), name='security-summary'),
+    path('ami/test/', AmiTestView.as_view(), name='ami-test'),
     path('', include(router.urls)),
 ]

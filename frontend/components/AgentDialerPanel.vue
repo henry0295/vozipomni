@@ -278,21 +278,30 @@ const loadDialerCampaign = async () => {
   if (!props.campaignId) return
 
   try {
-    // Cargar campaña dialer
-    // Mock data
+    // Cargar la campaña real (nombre, tipo de marcador, avance y guion)
+    const { $api } = useNuxtApp()
+    const c: any = await $api(`/campaigns/${props.campaignId}/`)
+    const ud: any = (agentStore.agent as any)?.user_details || {}
+    const agentName = `${ud.first_name || ''} ${ud.last_name || ''}`.trim()
     activeCampaign.value = {
-      id: props.campaignId,
-      name: 'Campaña Progresiva Ventas',
-      dialer_type: 'progressive',
-      total_contacts: 500,
-      contacted: 150,
-      script: 'Buenos días, mi nombre es {AGENT_NAME} de {COMPANY}.\n\nLe llamo para ofrecerle información sobre nuestros nuevos productos.\n\n¿Tiene un momento para hablar?'
+      id: c.id,
+      name: c.name,
+      dialer_type: c.dialer_type || 'preview',
+      total_contacts: c.total_contacts ?? 0,
+      contacted: c.contacted ?? 0,
+      script: String(c.script_template || '').replace(/\{AGENT_NAME\}/g, agentName || '{AGENT_NAME}')
     }
 
     dialerStatus.value = 'active'
     loadNextContact()
   } catch (err) {
     console.error('Error loading dialer campaign:', err)
+    activeCampaign.value = null
+    useToast().add({
+      title: 'No se pudo cargar la campaña',
+      description: (err as any)?.data?.detail || (err as Error).message,
+      color: 'red'
+    })
   }
 }
 

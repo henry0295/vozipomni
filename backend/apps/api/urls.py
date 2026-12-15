@@ -49,6 +49,8 @@ router.register(r'audits', AuditViewSet, basename='audit')
 router.register(r'callbacks', CallbackViewSet, basename='callback')
 router.register(r'webhooks', WebhookViewSet, basename='webhook')
 
+from apps.users.settings_views import SystemSettingsView, AlertTestView
+
 urlpatterns = [
     # Authentication
     path('auth/login/', views.CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
@@ -67,6 +69,8 @@ urlpatterns = [
     path('', include(router.urls)),
 
     # Telephony
+    path('system/settings/', SystemSettingsView.as_view(), name='system-settings'),
+    path('system/alerts/test/', AlertTestView.as_view(), name='system-alerts-test'),
     path('telephony/', include('apps.telephony.urls')),
 
     # Mensajería multicanal (WhatsApp, SMS, Email, Chat Web)

@@ -17,8 +17,40 @@ from .serializers import (
 from .asterisk_config import AsteriskConfigGenerator
 from .asterisk_ami import AsteriskAMI
 import logging
+import os
 
 logger = logging.getLogger(__name__)
+
+# Buzones de voz de Asterisk (volumen asterisk_spool compartido con el backend)
+VOICEMAIL_SPOOL = '/var/spool/asterisk/voicemail'
+VOICEMAIL_CONTEXT = 'default'
+
+
+def _voicemail_messages(mailbox, folder):
+    """(msg_id, metadatos, ruta_audio) de cada mensaje en la carpeta del buzón."""
+    import configparser
+    base = os.path.join(VOICEMAIL_SPOOL, VOICEMAIL_CONTEXT, str(mailbox), folder)
+    if not os.path.isdir(base):
+        return []
+    out = []
+    for name in sorted(os.listdir(base)):
+        if not (name.startswith('msg') and name.endswith('.txt')):
+            continue
+        msg_id = name[:-4]
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read(os.path.join(base, name), encoding='utf-8')
+            meta = dict(parser['message']) if parser.has_section('message') else {}
+        except (configparser.Error, OSError, UnicodeDecodeError):
+            meta = {}
+        audio = ''
+        for ext in ('.wav', '.WAV', '.gsm'):
+            candidate = os.path.join(base, msg_id + ext)
+            if os.path.isfile(candidate):
+                audio = candidate
+                break
+        out.append((msg_id, meta, audio))
+    return out
 
 
 class CallViewSet(viewsets.ReadOnlyModelViewSet):
@@ -804,12 +836,53 @@ class VoicemailViewSet(viewsets.ModelViewSet):
         Obtener mensajes del buzón
         """
         voicemail = self.get_object()
-        # TODO: Obtener mensajes reales desde Asterisk
+        items = []
+        for folder in ('INBOX', 'Old'):
+            for msg_id, meta, _audio in _voicemail_messages(voicemail.mailbox, folder):
+                items.append({
+                    'id': f'{folder}/{msg_id}',
+                    'folder': folder,
+                    'callerid': meta.get('callerid', ''),
+                    'date': meta.get('origdate', ''),
+                    'timestamp': int(meta.get('origtime') or 0),
+                    'duration': int(meta.get('duration') or 0),
+                    'new': folder == 'INBOX',
+                })
+        items.sort(key=lambda m: m['timestamp'], reverse=True)
         return Response({
             'mailbox': voicemail.mailbox,
-            'messages': [],
-            'count': 0
+            'messages': items,
+            'count': len(items),
+            'new': sum(1 for m in items if m['new']),
         })
+
+    @action(detail=True, methods=['get'], url_path=r'messages/(?P<folder>INBOX|Old)/(?P<msg>msg\d{4})/audio')
+    def message_audio(self, request, pk=None, folder=None, msg=None):
+        """Reproducir/descargar el audio de un mensaje (descarga protegida vía nginx)."""
+        from core.files import protected_file_response
+        voicemail = self.get_object()
+        for msg_id, _meta, audio in _voicemail_messages(voicemail.mailbox, folder):
+            if msg_id == msg and audio:
+                return protected_file_response(audio, as_attachment=False,
+                                               filename=f'buzon-{voicemail.mailbox}-{msg}{os.path.splitext(audio)[1]}')
+        return Response({'detail': 'Mensaje no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=True, methods=['delete'], url_path=r'messages/(?P<folder>INBOX|Old)/(?P<msg>msg\d{4})')
+    def delete_message(self, request, pk=None, folder=None, msg=None):
+        """Eliminar un mensaje (todos sus formatos)."""
+        voicemail = self.get_object()
+        base = os.path.join(VOICEMAIL_SPOOL, VOICEMAIL_CONTEXT, voicemail.mailbox, folder)
+        removed = 0
+        for name in os.listdir(base) if os.path.isdir(base) else []:
+            if name.split('.')[0] == msg:
+                try:
+                    os.remove(os.path.join(base, name))
+                    removed += 1
+                except OSError as exc:
+                    logger.warning('No se pudo borrar %s: %s', name, exc)
+        if not removed:
+            return Response({'detail': 'Mensaje no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MusicOnHoldViewSet(viewsets.ModelViewSet):
