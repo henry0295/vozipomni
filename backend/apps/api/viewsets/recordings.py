@@ -18,7 +18,26 @@ class RecordingViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter]
     search_fields = ['filename', 'call__call_id']
     filterset_fields = ['status', 'agent', 'campaign']
-    http_method_names = ['get', 'delete', 'head', 'options']  # Solo lectura + borrado
+    # Solo lectura + borrado; POST únicamente para la acción transcribe
+    http_method_names = ['get', 'post', 'delete', 'head', 'options']
+
+    def create(self, request, *args, **kwargs):
+        return Response({'detail': 'Las grabaciones las crea el sistema'}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    @action(detail=True, methods=['post'])
+    def transcribe(self, request, pk=None):
+        """Encola la transcripción local (servicio transcriber) y el resumen con IA."""
+        import os
+        from apps.recordings.tasks import transcribe_recording
+        recording = self.get_object()
+        if not os.getenv('TRANSCRIBER_URL', '').strip():
+            return Response({'detail': 'El servicio de transcripción no está configurado (TRANSCRIBER_URL).'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if recording.transcription_status == 'processing':
+            return Response({'detail': 'La transcripción ya está en curso'}, status=status.HTTP_409_CONFLICT)
+        Recording.objects.filter(pk=recording.pk).update(transcription_status='pending')
+        transcribe_recording.delay(recording.pk)
+        return Response({'status': 'pending'}, status=status.HTTP_202_ACCEPTED)
 
     def get_queryset(self):
         qs = super().get_queryset().select_related('call', 'agent__user')

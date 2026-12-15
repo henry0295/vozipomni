@@ -277,6 +277,9 @@ services:
       WHISPER_PRELOAD: ${WHISPER_PRELOAD:-true}  # descarga y carga el modelo al arrancar
     volumes:
       - media_volume:/app/media:ro
+      # Grabaciones de llamadas (transcripción y resumen desde Grabaciones)
+      - asterisk_spool:/var/spool/asterisk:ro
+      - recordings_volume:/app/recordings:ro
       - whisper_models:/models
     deploy:
       resources:

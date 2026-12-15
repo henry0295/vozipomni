@@ -110,6 +110,8 @@ class Recording(models.Model):
     # Transcripción
     transcription = models.TextField(blank=True, verbose_name='Transcripción')
     transcription_status = models.CharField(max_length=20, blank=True, verbose_name='Estado transcripción')
+    # Resumen con IA (proveedor de IA configurado; datos personales enmascarados)
+    summary = models.JSONField(default=dict, blank=True, verbose_name='Resumen IA')
     
     # Control de acceso
     is_public = models.BooleanField(default=False, verbose_name='Público')

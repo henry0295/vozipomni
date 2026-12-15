@@ -269,55 +269,80 @@ def transcribe_recording(self, recording_id: int):
     recording.transcription_status = 'processing'
     recording.save(update_fields=['transcription_status'])
 
-    try:
-        import whisper
-
-        model_name = os.getenv('WHISPER_MODEL', 'base')
-        language = os.getenv('WHISPER_LANGUAGE', None)  # None = auto-detect
-
-        logger.info(f"[Whisper] Cargando modelo '{model_name}' para recording {recording_id}")
-        model = whisper.load_model(model_name)
-
-        # Opciones de transcripción
-        options = {
-            'fp16': False,   # Usar FP32 para compatibilidad con CPU
-            'verbose': False,
-        }
-        if language:
-            options['language'] = language
-
-        logger.info(f"[Whisper] Transcribiendo {recording.file_path}")
-        result = model.transcribe(recording.file_path, **options)
-
-        transcription_text = result.get('text', '').strip()
-        detected_language = result.get('language', '')
-
-        recording.transcription = transcription_text
-        recording.transcription_status = 'completed'
-        recording.save(update_fields=['transcription', 'transcription_status'])
-
-        logger.info(
-            f"[Whisper] ✓ Transcripción completada para recording {recording_id} "
-            f"({len(transcription_text)} chars, idioma={detected_language})"
-        )
-        return {
-            'recording_id': recording_id,
-            'chars': len(transcription_text),
-            'language': detected_language,
-        }
-
-    except ImportError:
-        logger.error(
-            "[Whisper] openai-whisper no está instalado. "
-            "Instalar con: pip install openai-whisper"
-        )
-        recording.transcription = ''
-        recording.transcription_status = 'failed'
-        recording.save(update_fields=['transcription', 'transcription_status'])
-        return "Whisper not installed"
-
-    except Exception as e:
-        logger.error(f"[Whisper] Error transcribiendo recording {recording_id}: {e}")
+    base = os.getenv('TRANSCRIBER_URL', '').rstrip('/')
+    if not base:
         recording.transcription_status = 'failed'
         recording.save(update_fields=['transcription_status'])
-        raise  # allow retry
+        logger.error('[Transcripción] TRANSCRIBER_URL no está definido: no hay servicio de transcripción')
+        return 'Transcriber not configured'
+
+    import requests
+    try:
+        resp = requests.post(f'{base}/transcribe',
+                             json={'path': recording.file_path, 'language': os.getenv('WHISPER_LANGUAGE', 'es')},
+                             timeout=1800)
+        data = resp.json() if resp.content else {}
+        if resp.status_code >= 400:
+            raise RuntimeError(data.get('error') or f'HTTP {resp.status_code}')
+    except requests.ConnectionError as e:
+        # El modelo puede estar cargando en el primer uso
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=e, countdown=60)
+        recording.transcription_status = 'failed'
+        recording.save(update_fields=['transcription_status'])
+        return 'Transcriber unavailable'
+    except Exception as e:
+        logger.error(f"[Transcripción] Error en recording {recording_id}: {e}")
+        recording.transcription_status = 'failed'
+        recording.save(update_fields=['transcription_status'])
+        return f'Error: {str(e)[:200]}'
+
+    text = (data.get('text') or '').strip()
+    recording.transcription = text
+    recording.transcription_status = 'completed' if text else 'failed'
+    recording.save(update_fields=['transcription', 'transcription_status'])
+    logger.info(f"[Transcripción] Recording {recording_id}: {len(text)} caracteres")
+    if text:
+        summarize_recording.delay(recording_id)
+    return {'recording_id': recording_id, 'chars': len(text), 'duration': data.get('duration')}
+
+
+@shared_task(name='recordings.summarize_recording', ignore_result=True)
+def summarize_recording(recording_id: int):
+    """Resumen de la llamada con el proveedor de IA activo (si hay uno).
+    Los datos personales se enmascaran antes de enviar el texto."""
+    import time
+    from apps.recordings.models import Recording
+    from apps.chatbot import ai
+    from apps.chatbot.models import AIProvider
+
+    rec = Recording.objects.filter(id=recording_id).first()
+    if not rec or not (rec.transcription or '').strip():
+        return
+    provider = AIProvider.objects.filter(is_active=True).order_by('id').first()
+    if not provider:
+        return
+    text = rec.transcription[:12000]
+    mapping = {}
+    if provider.mask_personal_data:
+        text, mapping = ai.mask(text)
+    system = (
+        'Eres analista de calidad de un contact center. Lee la transcripción de una llamada en '
+        'español y responde SOLO un JSON: {"resumen": "<2-4 frases>", "motivo": "<motivo de la llamada>", '
+        '"resultado": "<resuelto|no_resuelto|seguimiento|desconocido>", "sentimiento": '
+        '"<positivo|neutral|negativo>", "acciones": ["<compromisos o tareas pendientes>"]}. '
+        'Copia marcadores como [DOC_1] o [TEL_1] tal cual. No inventes información.'
+    )
+    t0 = time.monotonic()
+    try:
+        ai._check_budget(provider)
+        result, usage = ai.chat_json(provider, system, text)
+        if mapping:
+            result = ai.unmask(result, mapping)
+        ai._log(provider, 'call_summary', 'ok', usage, t0, result=str(result.get('resultado', '')))
+    except Exception as e:
+        ai._log(provider, 'call_summary', 'error', {}, t0, error=str(e))
+        logger.warning(f"[Resumen IA] Recording {recording_id}: {e}")
+        return
+    rec.summary = {k: result.get(k) for k in ('resumen', 'motivo', 'resultado', 'sentimiento', 'acciones')}
+    rec.save(update_fields=['summary'])

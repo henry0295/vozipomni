@@ -118,6 +118,38 @@
           <audio v-else-if="audioUrl" :src="audioUrl" controls autoplay class="w-full" aria-label="Reproductor de la grabación">
             Tu navegador no soporta el elemento de audio.
           </audio>
+
+          <!-- Transcripción y resumen -->
+          <div class="border-t pt-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="font-medium text-gray-800">Transcripción</h4>
+              <UButton
+                v-if="!['processing', 'pending'].includes(selectedRecording?.transcription_status)"
+                size="xs" color="gray" variant="soft" icon="i-heroicons-language"
+                :loading="transcribing" @click="requestTranscription"
+              >
+                {{ selectedRecording?.transcription ? 'Volver a transcribir' : 'Transcribir' }}
+              </UButton>
+              <span v-else class="text-xs text-gray-500">Transcribiendo… (puede tardar varios minutos)</span>
+            </div>
+            <p v-if="selectedRecording?.transcription_status === 'failed'" class="text-sm text-red-600">
+              La transcripción falló. Revise que el servicio de transcripción esté activo.
+            </p>
+            <div v-if="selectedRecording?.summary?.resumen" class="rounded-lg bg-sky-50 p-3 text-sm space-y-1">
+              <p><strong>Resumen:</strong> {{ selectedRecording.summary.resumen }}</p>
+              <p v-if="selectedRecording.summary.motivo"><strong>Motivo:</strong> {{ selectedRecording.summary.motivo }}</p>
+              <p>
+                <strong>Resultado:</strong> {{ selectedRecording.summary.resultado || '-' }} ·
+                <strong>Sentimiento:</strong> {{ selectedRecording.summary.sentimiento || '-' }}
+              </p>
+              <ul v-if="selectedRecording.summary.acciones?.length" class="list-disc ml-5">
+                <li v-for="(a, i) in selectedRecording.summary.acciones" :key="i">{{ a }}</li>
+              </ul>
+            </div>
+            <div v-if="selectedRecording?.transcription" class="max-h-48 overflow-y-auto text-sm text-gray-700 whitespace-pre-line bg-gray-50 rounded p-3">
+              {{ selectedRecording.transcription }}
+            </div>
+          </div>
         </div>
         
         <div class="flex justify-end mt-6 space-x-2">
@@ -153,6 +185,44 @@ const selectedRecording = ref<any>(null)
 const audioUrl = ref('')
 const audioLoading = ref(false)
 const audioError = ref('')
+const transcribing = ref(false)
+let transcriptionPoll: any = null
+
+const stopTranscriptionPoll = () => {
+  if (transcriptionPoll) clearInterval(transcriptionPoll)
+  transcriptionPoll = null
+}
+
+// Consulta la grabación hasta que termine la transcripción (y el resumen, si hay IA)
+const pollTranscription = (id: number) => {
+  stopTranscriptionPoll()
+  let rounds = 0
+  transcriptionPoll = setInterval(async () => {
+    rounds++
+    try {
+      const data = await http.get<any>(`/recordings/${id}/`)
+      if (selectedRecording.value?.id === id) selectedRecording.value = data
+      const done = !['pending', 'processing'].includes(data?.transcription_status)
+      if ((done && (data?.summary?.resumen || rounds > 4)) || rounds > 120 || !showPlayer.value) stopTranscriptionPoll()
+    } catch {
+      stopTranscriptionPoll()
+    }
+  }, 10000)
+}
+
+const requestTranscription = async () => {
+  if (!selectedRecording.value) return
+  transcribing.value = true
+  try {
+    await http.post(`/recordings/${selectedRecording.value.id}/transcribe/`)
+    selectedRecording.value = { ...selectedRecording.value, transcription_status: 'pending' }
+    pollTranscription(selectedRecording.value.id)
+  } catch (err: any) {
+    toast.add({ title: 'No se pudo transcribir', description: err?.data?.detail || err?.message, color: 'red' })
+  } finally {
+    transcribing.value = false
+  }
+}
 
 // Filtros
 const filters = reactive({
