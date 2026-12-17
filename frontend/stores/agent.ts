@@ -192,7 +192,7 @@ export const useAgentStore = defineStore('agent', {
     connectWebSocket() {
       if (!this.agent || this.webSocket) return
 
-      // El backend (JwtAuthMiddleware) exige ?token=<JWT>; sin él cierra con 4401
+      // El backend (JwtAuthMiddleware) autentica con la cookie httpOnly de sesión; sin ella cierra con 4401
       const wsUrl = buildWsUrl(`/ws/agent/${this.agent.id}/`)
 
       this.webSocket = new WebSocket(wsUrl)

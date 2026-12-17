@@ -2,81 +2,41 @@
  * API Plugin con manejo de errores, interceptores y auto-refresh de tokens.
  *
  * Mejoras de seguridad y UX:
- *   - Tokens almacenados en cookies (httpOnly cuando vienen del backend)
+ *   - Tokens SOLO en cookies httpOnly del backend (el JavaScript no los ve)
  *   - Auto-refresh silencioso cuando el access token expira (401)
- *   - Reintento automático de la request original tras refresh exitoso
- *   - Fallback a localStorage para compatibilidad con instalaciones existentes
+ *   - Encabezado X-Requested-With en todas las peticiones (anti-CSRF)
  */
 export default defineNuxtPlugin((nuxtApp) => {
   const config = useRuntimeConfig()
   const toast = useToast()
   const router = useRouter()
 
-  // ── Helpers de token ─────────────────────────────────────────────────────
-  // Leer desde cookies primero (más seguro); fallback a localStorage
-  const getAccessToken = (): string | null => {
-    if (!process.client) return null
-    const cookie = useCookie<string | null>('access_token')
-    return cookie.value || localStorage.getItem('auth_token') || null
-  }
-
-  const getRefreshToken = (): string | null => {
-    if (!process.client) return null
-    const cookie = useCookie<string | null>('refresh_token')
-    return cookie.value || localStorage.getItem('auth_refresh_token') || null
-  }
-
+  // ── Sesión ──────────────────────────────────────────────────────────────
+  // Los tokens viven en cookies httpOnly (las pone y renueva el backend); el
+  // navegador las envía solo. Aquí solo se pide la renovación cuando expira.
   const clearTokens = () => {
     if (!process.client) return
-    useCookie('access_token').value = null
-    useCookie('refresh_token').value = null
-    localStorage.removeItem('auth_token')
     localStorage.removeItem('auth_user')
-    localStorage.removeItem('auth_refresh_token')
-  }
-
-  const setAccessToken = (token: string) => {
-    if (!process.client) return
-    useCookie('access_token').value = token
-    localStorage.setItem('auth_token', token)
   }
 
   // ── Estado de refresh (evita múltiples llamadas concurrentes) ───────────
-  let _refreshPromise: Promise<string | null> | null = null
+  let _refreshPromise: Promise<boolean> | null = null
 
-  const silentRefresh = async (): Promise<string | null> => {
-    // Si ya hay un refresh en curso, esperar ese en lugar de duplicarlo
+  const silentRefresh = async (): Promise<boolean> => {
     if (_refreshPromise) return _refreshPromise
-
-    const refresh = getRefreshToken()
-    if (!refresh) return null
-
     _refreshPromise = (async () => {
       try {
-        const data: any = await $fetch(`${config.public.apiBase}/auth/refresh/`, {
+        await $fetch(`${config.public.apiBase}/auth/refresh/`, {
           method: 'POST',
-          body: { refresh },
-          // No usar el interceptor principal para evitar bucles
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
         })
-        if (data?.access) {
-          setAccessToken(data.access)
-          // Actualizar el store si está disponible
-          try {
-            const authStore = useAuthStore()
-            authStore.setToken(data.access)
-          } catch {
-            // El store puede no estar disponible fuera de componentes
-          }
-          return data.access
-        }
-        return null
+        return true
       } catch {
-        return null
+        return false
       } finally {
         _refreshPromise = null
       }
     })()
-
     return _refreshPromise
   }
 
@@ -86,17 +46,13 @@ export default defineNuxtPlugin((nuxtApp) => {
 
     // ── Request interceptor ──────────────────────────────────────────────
     onRequest({ options }) {
-      const token = getAccessToken()
-      if (token) {
-        options.headers = {
-          ...options.headers,
-          Authorization: `Bearer ${token}`,
-        }
-      }
-
+      // Anti-CSRF: el backend exige este encabezado en peticiones autenticadas por cookie
+      const h = new Headers(options.headers as any || {})
+      h.set('X-Requested-With', 'XMLHttpRequest')
       // Request ID para tracking y correlación de logs
       const requestId = `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-      options.headers = { ...options.headers, 'X-Request-ID': requestId }
+      h.set('X-Request-ID', requestId)
+      options.headers = h as any
 
       if (process.dev) {
         console.log(`[API] ${options.method || 'GET'} ${options.baseURL}`, { requestId })
@@ -150,10 +106,10 @@ export default defineNuxtPlugin((nuxtApp) => {
 
         case 401: {
           // Intentar refresh silencioso antes de mandar a login
-          silentRefresh().then((newToken) => {
-            if (newToken) {
-              // Token renovado — el usuario puede reintentar su acción
-              // No redirigimos: la próxima request usará el nuevo token
+          silentRefresh().then((renewed) => {
+            if (renewed) {
+              // Sesión renovada — el usuario puede reintentar su acción
+              // No redirigimos: la próxima request usará la nueva cookie
               console.info('[API] Token renovado silenciosamente')
             } else {
               // Refresh falló — sesión expirada definitivamente

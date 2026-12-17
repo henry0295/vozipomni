@@ -1,7 +1,10 @@
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from core.throttling import AnonRateThrottle
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from core.auth_cookies import (
+    REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies, strip_tokens, wants_body_tokens,
+)
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework.decorators import api_view, permission_classes
@@ -20,6 +23,39 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     """
     serializer_class = CustomTokenObtainPairSerializer
     throttle_classes = [LoginRateThrottle]
+
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        if response.status_code == 200:
+            data = response.data
+            set_auth_cookies(response, request, data.get('access'), data.get('refresh'))
+            if not wants_body_tokens(request):
+                response.data = strip_tokens(data)
+        return response
+
+
+class RefreshRateThrottle(AnonRateThrottle):
+    scope = 'token_refresh'
+
+
+class CookieTokenRefreshView(TokenRefreshView):
+    """Renueva el access token con el refresh del cuerpo o de la cookie httpOnly."""
+    throttle_classes = [RefreshRateThrottle]
+
+    def post(self, request, *args, **kwargs):
+        refresh = request.data.get('refresh') or request.COOKIES.get(REFRESH_COOKIE)
+        if not refresh:
+            return Response({'detail': 'No hay sesión'}, status=status.HTTP_401_UNAUTHORIZED)
+        serializer = self.get_serializer(data={'refresh': refresh})
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError:
+            return clear_auth_cookies(Response({'detail': 'Sesión expirada'}, status=status.HTTP_401_UNAUTHORIZED))
+        except Exception:
+            return clear_auth_cookies(Response({'detail': 'Sesión expirada'}, status=status.HTTP_401_UNAUTHORIZED))
+        data = serializer.validated_data
+        response = Response(data if wants_body_tokens(request) else {'ok': True})
+        return set_auth_cookies(response, request, data.get('access'), data.get('refresh'))
 
 
 class CurrentUserView(generics.RetrieveAPIView):
@@ -45,7 +81,7 @@ class CurrentUserView(generics.RetrieveAPIView):
 
 
 @api_view(['POST'])
-@permission_classes([permissions.IsAuthenticated])
+@permission_classes([permissions.AllowAny])
 def LogoutView(request):
     """
     Vista para logout.
@@ -54,7 +90,7 @@ def LogoutView(request):
     El access token vigente expira por sí solo según ACCESS_TOKEN_LIFETIME.
     Body: { "refresh": "<refresh_token>" }
     """
-    refresh_token = request.data.get('refresh')
+    refresh_token = request.data.get('refresh') or request.COOKIES.get(REFRESH_COOKIE)
     if refresh_token:
         try:
             token = RefreshToken(refresh_token)
@@ -63,7 +99,7 @@ def LogoutView(request):
             # Token ya expirado, inválido o ya en la blacklist — no es un error
             pass
 
-    return Response(
+    return clear_auth_cookies(Response(
         {'message': 'Logout exitoso'},
         status=status.HTTP_200_OK
-    )
+    ))

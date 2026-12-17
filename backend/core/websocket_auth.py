@@ -18,6 +18,19 @@ class JwtAuthMiddleware(BaseMiddleware):
     def _get_user(self, scope):
         token = parse_qs(scope.get('query_string', b'').decode()).get('token', [None])[0]
         if not token:
+            # Navegador: cookie httpOnly enviada en el handshake (mismo origen)
+            from http.cookies import SimpleCookie
+            from core.auth_cookies import ACCESS_COOKIE
+            for name, value in scope.get('headers', []):
+                if name == b'cookie':
+                    jar = SimpleCookie()
+                    try:
+                        jar.load(value.decode('latin-1'))
+                    except Exception:
+                        continue
+                    if ACCESS_COOKIE in jar:
+                        token = jar[ACCESS_COOKIE].value
+        if not token:
             from django.contrib.auth.models import AnonymousUser
             return AnonymousUser()
         try:

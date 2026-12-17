@@ -161,9 +161,9 @@ const callStatusColor = (status: string) => {
 // WebSocket para Screen Pop en tiempo real
 const connectWS = () => {
   if (!agentStore.agent?.id) return
-  const token = localStorage.getItem('auth_token') || ''
   const wsProto = location.protocol === 'https:' ? 'wss' : 'ws'
-  ws = new WebSocket(`${wsProto}://${location.host}/ws/agent/${agentStore.agent.id}/?token=${token}`)
+  // Autenticación por la cookie httpOnly de sesión
+  ws = new WebSocket(`${wsProto}://${location.host}/ws/agent/${agentStore.agent.id}/`)
 
   ws.onmessage = (evt) => {
     try {

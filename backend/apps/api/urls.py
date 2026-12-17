@@ -54,7 +54,7 @@ from apps.users.settings_views import SystemSettingsView, AlertTestView
 urlpatterns = [
     # Authentication
     path('auth/login/', views.CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('auth/refresh/', views.CookieTokenRefreshView.as_view(), name='token_refresh'),
     path('auth/me/', views.CurrentUserView.as_view(), name='current_user'),
     path('auth/logout/', views.LogoutView, name='logout'),
     path('auth/password-reset/', PasswordResetRequestView.as_view(), name='password_reset'),

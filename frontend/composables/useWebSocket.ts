@@ -1,9 +1,8 @@
 /**
  * WebSocket autenticado y con reconexión.
  *
- * - Añade ?token=<JWT> (requerido por JwtAuthMiddleware del backend)
- * - Reconexión con backoff exponencial (máx 30s), relee el token en cada intento
- *   para usar el token renovado por el auto-refresh
+ * - Autenticación por la cookie httpOnly de sesión (el navegador la envía en el handshake)
+ * - Reconexión con backoff exponencial (máx 30s)
  * - Los handlers registrados con onMessage sobreviven a las reconexiones
  *
  * Uso:
@@ -25,9 +24,7 @@ export const buildWsUrl = (endpoint: string): string => {
   }
 
   const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`
-  const token = localStorage.getItem('auth_token') || ''
-  const sep = path.includes('?') ? '&' : '?'
-  return `${base}${path}${token ? `${sep}token=${encodeURIComponent(token)}` : ''}`
+  return `${base}${path}`
 }
 
 export const useWebSocket = (options: { autoCleanup?: boolean } = {}) => {
@@ -45,7 +42,7 @@ export const useWebSocket = (options: { autoCleanup?: boolean } = {}) => {
   const scheduleReconnect = () => {
     if (manualClose || !endpoint) return
     // 4401/4403 = sin permiso; no insistir si no hay token
-    if (!localStorage.getItem('auth_token')) return
+    if (!localStorage.getItem('auth_user')) return
     const delay = Math.min(30000, 1000 * 2 ** reconnectAttempts.value)
     reconnectAttempts.value++
     reconnectTimer = setTimeout(() => open(), delay)

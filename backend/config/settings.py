@@ -357,7 +357,7 @@ REST_FRAMEWORK = {
     # X-Forwarded-For y no la que envía el cliente (evita saltarse el throttle)
     'NUM_PROXIES': 1,
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'core.auth_cookies.CookieJWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
@@ -383,6 +383,7 @@ REST_FRAMEWORK = {
         'anon': '20/minute',   # IPs sin autenticar
         'user': '200/minute',  # usuarios autenticados
         'login': '5/minute',   # solo para el endpoint de login
+        'token_refresh': '30/minute',  # renovación de sesión (por IP)
         'password_reset': '5/hour',  # recuperación de contraseña
         'webchat': '60/minute',      # API pública del widget de chat web (por IP)
     }

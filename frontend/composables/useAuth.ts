@@ -14,8 +14,6 @@ export interface LoginCredentials {
 }
 
 export interface AuthResponse {
-  access: string
-  refresh: string
   user: User
 }
 
@@ -35,8 +33,8 @@ export const useAuth = () => {
       }
 
       if (data.value) {
-        // Guardar access, refresh token y user
-        authStore.setAuth(data.value.access, data.value.user, data.value.refresh)
+        // Los tokens quedan en cookies httpOnly; aquí solo el perfil
+        authStore.setUser(data.value.user)
         return { success: true, user: data.value.user }
       }
 
@@ -51,14 +49,9 @@ export const useAuth = () => {
 
   const logout = async () => {
     try {
-      // Blacklist del refresh token en el backend
-      const refresh = authStore.refreshToken
-      if (refresh) {
-        await apiFetch('/auth/logout/', {
-          method: 'POST',
-          body: { refresh },
-        }).catch(() => {/* ignorar errores de red al hacer logout */})
-      }
+      // El backend invalida el refresh (cookie) y borra las cookies de sesión
+      await apiFetch('/auth/logout/', { method: 'POST' })
+        .catch(() => {/* ignorar errores de red al hacer logout */})
     } catch (err) {
       console.error('Error al cerrar sesión:', err)
     } finally {
@@ -72,26 +65,11 @@ export const useAuth = () => {
 
   const refreshToken = async () => {
     try {
-      const refreshToken = authStore.refreshToken
-      if (!refreshToken) {
-        throw new Error('No refresh token available')
-      }
-
-      const { data, error } = await apiFetch<{ access: string }>('/auth/refresh/', {
-        method: 'POST',
-        body: { refresh: refreshToken }
-      })
-
+      const { error } = await apiFetch('/auth/refresh/', { method: 'POST' })
       if (error.value) {
         throw new Error('Failed to refresh token')
       }
-
-      if (data.value) {
-        authStore.setToken(data.value.access)
-        return true
-      }
-
-      return false
+      return true
     } catch (err) {
       authStore.clearAuth()
       return false
@@ -119,7 +97,7 @@ export const useAuth = () => {
   }
 
   const checkAuth = async () => {
-    if (!authStore.token) {
+    if (!authStore.isAuthenticated) {
       return false
     }
 
