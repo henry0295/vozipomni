@@ -42,6 +42,7 @@ export const NAVIGATION: NavItem[] = [
     roles: ADMIN_SUP,
     children: [
       { label: 'Monitor en vivo', icon: 'i-heroicons-signal', to: '/supervisor', roles: ADMIN_SUP },
+      { label: 'Wallboard', icon: 'i-heroicons-tv', to: '/wallboard', roles: ADMIN_SUP },
       { label: 'Auditoría de gestiones', icon: 'i-heroicons-clipboard-document-check', to: '/audit', roles: ADMIN_SUP },
     ],
   },

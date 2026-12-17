@@ -116,6 +116,17 @@ class SupervisorViewSet(viewsets.ViewSet):
             'queues': queue_summary,
         })
 
+    @action(detail=False, methods=['get'], url_path='wallboard')
+    def wallboard(self, request):
+        """Tablero de pared: estado en vivo de cada cola (Asterisk) + indicadores del día (BD).
+        Se cachea 3 s: varios televisores consultando no multiplican las consultas a AMI."""
+        from django.core.cache import cache
+        data = cache.get('vozipcx:wallboard')
+        if data is None:
+            data = _build_wallboard()
+            cache.set('vozipcx:wallboard', data, 3)
+        return Response(data)
+
     @action(detail=False, methods=['get'], url_path='agents')
     def agents_status(self, request):
         """Lista detallada de todos los agentes con su estado actual."""
@@ -294,3 +305,114 @@ class SupervisorViewSet(viewsets.ViewSet):
             'agent_id': agent.agent_id,
             'new_status': 'offline',
         })
+
+
+# ── Wallboard ────────────────────────────────────────────────────────────────
+_QUEUE_HEAD_RE = r'^(\S+) has (\d+) calls?'
+_CALLER_RE = r'^\s+\d+\.\s+\S+\s+\(wait:\s*(\d+):(\d+)'
+
+
+def _asterisk_queues():
+    """{cola: {'waiting': n, 'longest_wait': s, 'members': {estado: n}}} desde 'queue show'."""
+    import re
+    from apps.telephony.asterisk_ami import AsteriskAMI
+    ami = AsteriskAMI()
+    if not ami.connect():
+        return None
+    try:
+        ami._send_command("Action: Command\r\nCommand: queue show\r\n\r\n")
+        out = AsteriskAMI._strip_ami_output_prefix(ami._read_command_response(timeout=5))
+    finally:
+        ami.disconnect()
+    queues, current, section = {}, None, None
+    for line in out.splitlines():
+        head = re.match(_QUEUE_HEAD_RE, line)
+        if head:
+            current = queues.setdefault(head.group(1), {'waiting': int(head.group(2)), 'longest_wait': 0,
+                                                        'members': {}})
+            section = None
+            continue
+        if current is None:
+            continue
+        stripped = line.strip()
+        if stripped.startswith('Members:'):
+            section = 'members'
+            continue
+        if stripped.startswith('Callers:') or stripped.startswith('No Callers'):
+            section = 'callers'
+            continue
+        if section == 'callers':
+            m = re.match(_CALLER_RE, line)
+            if m:
+                current['longest_wait'] = max(current['longest_wait'], int(m.group(1)) * 60 + int(m.group(2)))
+        elif section == 'members' and stripped and not stripped.startswith('No Members'):
+            low = stripped.lower()
+            if 'paused' in low:
+                state = 'paused'
+            elif 'in use' in low or 'busy' in low or 'on hold' in low:
+                state = 'busy'
+            elif 'ringing' in low:
+                state = 'ringing'
+            elif 'not in use' in low:
+                state = 'available'
+            else:
+                state = 'unavailable'
+            current['members'][state] = current['members'].get(state, 0) + 1
+    return queues
+
+
+def _build_wallboard():
+    from apps.agents.models import Agent
+    from apps.queues.models import Queue
+    from apps.telephony.models import Call
+
+    now = timezone.now()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    live = _asterisk_queues()
+    calls_today = Call.objects.filter(start_time__gte=today, direction='inbound')
+
+    rows = []
+    for q in Queue.objects.filter(is_active=True).order_by('name'):
+        qc = calls_today.filter(queue=q)
+        answered = qc.filter(status='completed').count()
+        abandoned = qc.filter(status='abandoned').count()
+        in_sla = qc.filter(status='completed', wait_time__lte=q.service_level).count()
+        offered = answered + abandoned
+        avg_wait = qc.filter(status='completed').aggregate(v=Avg('wait_time'))['v'] or 0
+        state = (live or {}).get(q.name, {})
+        members = state.get('members', {})
+        rows.append({
+            'id': q.id,
+            'name': q.name,
+            'extension': q.extension,
+            'service_level_seconds': q.service_level,
+            'waiting': state.get('waiting', 0),
+            'longest_wait': state.get('longest_wait', 0),
+            'agents_available': members.get('available', 0),
+            'agents_busy': members.get('busy', 0) + members.get('ringing', 0),
+            'agents_paused': members.get('paused', 0),
+            'agents_logged': sum(v for k, v in members.items() if k != 'unavailable'),
+            'answered': answered,
+            'abandoned': abandoned,
+            'abandon_rate': round(abandoned * 100 / offered, 1) if offered else 0,
+            'service_level': round(in_sla * 100 / offered, 1) if offered else None,
+            'avg_wait': round(avg_wait),
+        })
+
+    agents = Agent.objects.exclude(status='offline')
+    return {
+        'timestamp': now.isoformat(),
+        'asterisk_online': live is not None,
+        'queues': rows,
+        'totals': {
+            'waiting': sum(r['waiting'] for r in rows),
+            'longest_wait': max([r['longest_wait'] for r in rows] or [0]),
+            'answered': sum(r['answered'] for r in rows),
+            'abandoned': sum(r['abandoned'] for r in rows),
+            'agents_online': agents.count(),
+            'agents_available': agents.filter(status='available').count(),
+            'agents_oncall': agents.filter(status='oncall').count(),
+            'agents_break': agents.filter(status='break').count(),
+            'agents_wrapup': agents.filter(status='wrapup').count(),
+        },
+    }
