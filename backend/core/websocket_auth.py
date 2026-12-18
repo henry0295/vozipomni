@@ -19,17 +19,16 @@ class JwtAuthMiddleware(BaseMiddleware):
         token = parse_qs(scope.get('query_string', b'').decode()).get('token', [None])[0]
         if not token:
             # Navegador: cookie httpOnly enviada en el handshake (mismo origen)
-            from http.cookies import SimpleCookie
+            # Parseo manual: SimpleCookie descarta TODO el encabezado si una sola cookie
+            # (de otra app o del frontend) tiene caracteres no estándar
             from core.auth_cookies import ACCESS_COOKIE
             for name, value in scope.get('headers', []):
-                if name == b'cookie':
-                    jar = SimpleCookie()
-                    try:
-                        jar.load(value.decode('latin-1'))
-                    except Exception:
-                        continue
-                    if ACCESS_COOKIE in jar:
-                        token = jar[ACCESS_COOKIE].value
+                if name != b'cookie':
+                    continue
+                for part in value.decode('latin-1').split(';'):
+                    key, _, val = part.strip().partition('=')
+                    if key == ACCESS_COOKIE and val:
+                        token = val.strip().strip('"')
         if not token:
             from django.contrib.auth.models import AnonymousUser
             return AnonymousUser()
