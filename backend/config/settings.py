@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     'channels',
     'django_filters',
     'drf_spectacular',
+    'drf_spectacular_sidecar',
     'django_celery_beat',
     'django_celery_results',
     
@@ -482,6 +483,10 @@ SPECTACULAR_SETTINGS = {
     'COMPONENT_SPLIT_REQUEST': True,
     # /api/schema/ y /api/docs/ solo para administradores (anónimo → 401)
     'SERVE_PERMISSIONS': ['core.permissions.IsAdminUser'],
+    # Archivos de Swagger UI desde /static/ (sin CDN: la Content-Security-Policy solo permite 'self')
+    'SWAGGER_UI_DIST': 'SIDECAR',
+    'SWAGGER_UI_FAVICON_HREF': 'SIDECAR',
+    'REDOC_DIST': 'SIDECAR',
 }
 
 # Logging
