@@ -140,3 +140,24 @@ class CSATResponse(models.Model):
 
     def __str__(self):
         return f'{self.score} ({self.queue_id})'
+
+
+class QueueSkill(models.Model):
+    """
+    Enrutamiento por habilidades: los agentes de un grupo (habilidad) atienden la cola
+    con la prioridad indicada. Asterisk timbra primero a los de menor prioridad (penalty)
+    y solo pasa a los siguientes si no hay ninguno libre.
+    """
+    queue = models.ForeignKey(Queue, on_delete=models.CASCADE, related_name='skills')
+    group = models.ForeignKey('agents.AgentGroup', on_delete=models.CASCADE, related_name='queue_skills')
+    penalty = models.PositiveSmallIntegerField(default=0, verbose_name='Prioridad (0 = primero)')
+
+    class Meta:
+        db_table = 'queue_skills'
+        unique_together = [('queue', 'group')]
+        ordering = ['penalty', 'group__name']
+        verbose_name = 'Habilidad de cola'
+        verbose_name_plural = 'Habilidades de cola'
+
+    def __str__(self):
+        return f'{self.queue_id}:{self.group_id} ({self.penalty})'

@@ -659,11 +659,22 @@ class AsteriskConfigGenerator:
 
         # Miembros estáticos: Agent no tiene is_active; se filtra por el usuario
         members = queue.members.select_related('agent', 'agent__user').filter(agent__user__is_active=True)
+        penalties = {}
         for member in members:
             ext = getattr(member.agent, 'sip_extension', None)
             if ext:
-                penalty = member.penalty or 0
-                block.append(f"member => PJSIP/{ext},{penalty}")
+                penalties[ext] = member.penalty or 0
+        # Enrutamiento por habilidades: agentes de los grupos asignados a la cola
+        try:
+            for skill in queue.skills.select_related('group').filter(group__is_active=True):
+                for agent in skill.group.agents.filter(user__is_active=True).only('sip_extension'):
+                    ext = agent.sip_extension
+                    if ext:
+                        penalties[ext] = min(penalties.get(ext, skill.penalty), skill.penalty)
+        except Exception as e:  # tabla aún sin migrar
+            logger.debug(f"Sin habilidades de cola: {e}")
+        for ext, penalty in sorted(penalties.items(), key=lambda kv: (kv[1], kv[0])):
+            block.append(f"member => PJSIP/{ext},{penalty}")
 
         block.append("")
         return block        

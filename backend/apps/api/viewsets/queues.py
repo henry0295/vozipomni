@@ -16,7 +16,7 @@ class QueueViewSet(viewsets.ModelViewSet):
     La sincronización con Asterisk se maneja automáticamente via signals.py
     (Queue post_save/post_delete → regenera queues_dynamic.conf + recarga app_queue.so)
     """
-    queryset = Queue.objects.prefetch_related('members')
+    queryset = Queue.objects.prefetch_related('members', 'skills__group')
     serializer_class = serializers.QueueSerializer
     # Colas: admin las crea/borra; supervisor las lee y recarga
     permission_classes = [IsAdminOrSupervisorOrReadOnly]

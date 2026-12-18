@@ -366,8 +366,34 @@
                 />
               </UFormGroup>
 
+              <!-- Enrutamiento por habilidades -->
+              <div class="border border-gray-200 rounded-lg p-4 space-y-3">
+                <div>
+                  <h4 class="font-medium text-gray-800">Habilidades (grupos de agentes)</h4>
+                  <p class="text-sm text-gray-500">
+                    Todos los agentes del grupo atienden la cola. Prioridad 0 timbra primero; los de prioridad mayor
+                    solo reciben llamadas si no hay nadie libre en la anterior. Los grupos se gestionan en
+                    Configuración avanzada &gt; Grupos de agentes.
+                  </p>
+                </div>
+                <div v-for="(sk, i) in form.skills" :key="i" class="flex items-end gap-3">
+                  <UFormGroup label="Grupo" class="flex-1">
+                    <USelectMenu v-model="sk.group" :options="groupOptions" value-attribute="value" option-attribute="label" searchable placeholder="Seleccione grupo" />
+                  </UFormGroup>
+                  <UFormGroup label="Prioridad" class="w-28">
+                    <UInput v-model.number="sk.penalty" type="number" min="0" max="9" />
+                  </UFormGroup>
+                  <UButton color="red" variant="ghost" icon="i-heroicons-trash" @click="form.skills.splice(i, 1)" />
+                </div>
+                <UButton size="xs" color="gray" variant="soft" icon="i-heroicons-plus" :disabled="!groupOptions.length"
+                         @click="form.skills.push({ group: null, penalty: form.skills.length })">
+                  Agregar grupo
+                </UButton>
+                <p v-if="!groupOptions.length" class="text-xs text-gray-500">No hay grupos de agentes creados.</p>
+              </div>
+
               <UAlert
-                v-if="!form.agent_ids.length"
+                v-if="!form.agent_ids.length && !form.skills.length"
                 icon="i-heroicons-exclamation-triangle"
                 color="yellow"
                 variant="subtle"
@@ -422,6 +448,7 @@ interface QueueItem {
   csat_thanks?: string
   is_active: boolean
   agent_ids: number[]
+  skills: { group: number | null; penalty: number }[]
 }
 
 const strategyOptions = [
@@ -498,7 +525,8 @@ const defaultForm = () => ({
   csat_prompt: '',
   csat_thanks: '',
   is_active: true,
-  agent_ids: [] as number[]
+  agent_ids: [] as number[],
+  skills: [] as { group: number | null; penalty: number }[]
 })
 
 const form = ref(defaultForm())
@@ -524,7 +552,11 @@ const openCreateModal = () => {
 }
 
 const editQueue = (queue: QueueItem) => {
-  form.value = { ...queue, agent_ids: [...(queue.agent_ids || [])] }
+  form.value = {
+    ...queue,
+    agent_ids: [...(queue.agent_ids || [])],
+    skills: (queue.skills || []).map((s: any) => ({ group: s.group, penalty: s.penalty })),
+  }
   editingId.value = queue.id
   isModalOpen.value = true
 }
@@ -550,13 +582,13 @@ const saveQueue = async () => {
     if (editingId.value) {
       const { error: saveError } = await apiFetch(`/queues/${editingId.value}/`, {
         method: 'PUT',
-        body: form.value
+        body: { ...form.value, skills: form.value.skills.filter(sk => sk.group) }
       })
       if (saveError.value) throw Object.assign(new Error('Error al guardar la cola'), { data: saveError.value.data })
     } else {
       const { error: saveError } = await apiFetch('/queues/', {
         method: 'POST',
-        body: form.value
+        body: { ...form.value, skills: form.value.skills.filter(sk => sk.group) }
       })
       if (saveError.value) throw Object.assign(new Error('Error al guardar la cola'), { data: saveError.value.data })
     }
@@ -595,9 +627,17 @@ const loadAudioOptions = async () => {
   audioOptions.value = (data.value?.items || []).filter((i: any) => String(i.value).startsWith('custom/'))
 }
 
+const groupOptions = ref<{ label: string; value: number }[]>([])
+const loadGroupOptions = async () => {
+  const { data } = await apiFetch<any>('/agent-groups/')
+  const list = Array.isArray(data.value) ? data.value : (data.value?.results || [])
+  groupOptions.value = list.filter((g: any) => g.is_active !== false).map((g: any) => ({ label: g.name, value: g.id }))
+}
+
 onMounted(() => {
   loadQueues()
   loadAgentOptions()
   loadAudioOptions()
+  loadGroupOptions()
 })
 </script>

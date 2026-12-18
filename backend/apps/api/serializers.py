@@ -504,7 +504,14 @@ class ContactListSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at', 'total_contacts']
 
 
+class QueueSkillSerializer(serializers.Serializer):
+    group = serializers.IntegerField()
+    penalty = serializers.IntegerField(min_value=0, max_value=9, default=0)
+
+
 class QueueSerializer(serializers.ModelSerializer):
+    # Enrutamiento por habilidades: [{"group": <id AgentGroup>, "penalty": 0-9}]
+    skills = QueueSkillSerializer(many=True, required=False)
     # Opcional: si llega vacío se asigna el siguiente libre del rango de colas
     extension = serializers.CharField(max_length=20, required=False, allow_blank=True)
     # Agentes miembros de la cola (QueueMember); se devuelve en to_representation
@@ -548,18 +555,34 @@ class QueueSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data['agent_ids'] = [m.agent_id for m in instance.members.all()]
+        data['skills'] = [{'group': s.group_id, 'group_name': s.group.name, 'penalty': s.penalty}
+                          for s in instance.skills.select_related('group').all()]
         return data
+
+    def validate_skills(self, value):
+        from apps.agents.models import AgentGroup
+        ids = [s['group'] for s in value]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError('Hay grupos repetidos')
+        missing = set(ids) - set(AgentGroup.objects.filter(pk__in=ids).values_list('pk', flat=True))
+        if missing:
+            raise serializers.ValidationError(f'Grupos inexistentes: {sorted(missing)}')
+        return value
 
     def create(self, validated_data):
         agents = validated_data.pop('agent_ids', None)
+        skills = validated_data.pop('skills', None)
         queue = super().create(validated_data)
         self._set_members(queue, agents)
+        self._set_skills(queue, skills)
         return queue
 
     def update(self, instance, validated_data):
         agents = validated_data.pop('agent_ids', None)
+        skills = validated_data.pop('skills', None)
         queue = super().update(instance, validated_data)
         self._set_members(queue, agents)
+        self._set_skills(queue, skills)
         return queue
 
     def _set_members(self, queue, agents):
@@ -573,6 +596,17 @@ class QueueSerializer(serializers.ModelSerializer):
         # Los que siguen conservan penalización y estadísticas
         queue.members.exclude(agent_id__in=keep).delete()
         _add_queue_members(queue, agents)
+        transaction.on_commit(sync_asterisk_now)
+
+    def _set_skills(self, queue, skills):
+        if skills is None:
+            return
+        from django.db import transaction
+        from apps.queues.models import QueueSkill
+        from apps.telephony.signals import sync_asterisk_now
+        queue.skills.all().delete()
+        QueueSkill.objects.bulk_create([QueueSkill(queue=queue, group_id=s['group'], penalty=s.get('penalty', 0))
+                                        for s in skills])
         transaction.on_commit(sync_asterisk_now)
 
 

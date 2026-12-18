@@ -379,3 +379,34 @@ def _sync_agent_pjsip():
 def register_telephony_signals():
     """Registrar todos los signal handlers - llamar en apps.py"""
     logger.info("📡 Signal handlers de telefonía registrados")
+
+
+# ============= HABILIDADES (grupos de agentes en colas) =============
+from django.db.models.signals import m2m_changed  # noqa: E402
+from apps.agents.models import AgentGroup  # noqa: E402
+
+
+def _group_used_in_queues(group_ids):
+    try:
+        from apps.queues.models import QueueSkill
+        return QueueSkill.objects.filter(group_id__in=group_ids).exists()
+    except Exception:
+        return False
+
+
+@receiver(m2m_changed, sender=AgentGroup.agents.through)
+def on_agent_group_members_changed(sender, instance, action, **kwargs):
+    if action not in ('post_add', 'post_remove', 'post_clear'):
+        return
+    if isinstance(instance, AgentGroup):
+        group_ids = [instance.pk]
+    else:
+        group_ids = list(instance.groups.values_list('pk', flat=True)) + list(kwargs.get('pk_set') or [])
+    if _group_used_in_queues(group_ids):
+        sync_asterisk_now()
+
+
+@receiver(post_save, sender=AgentGroup)
+def on_agent_group_saved(sender, instance, **kwargs):
+    if _group_used_in_queues([instance.pk]):
+        sync_asterisk_now()
