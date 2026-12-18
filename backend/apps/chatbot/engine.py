@@ -132,6 +132,7 @@ class Transport:
     def ai(self, state, node, text): ...
     def analyze_file(self, state, node, info): ...
     def kb(self, state, node, question): ...
+    def agent(self, state, node, user_text): ...
     def is_open(self, data) -> bool:
         return True
 
@@ -197,6 +198,18 @@ class SimTransport(Transport):
             cats = data.get('categories') or []
             mock = {**mock, 'category': cats[0]['id'] if cats else None, 'confidence': 0.9}
         return 'success', mock
+
+    def agent(self, state, node, user_text):
+        """Simulador: el agente usa la IA real; las herramientas solo se ejecutan en modo «reales»."""
+        from .models import AIProvider
+        data = node.get('data') or {}
+        provider = AIProvider.objects.filter(pk=data.get('provider_id'), is_active=True).first()
+        if not provider:
+            self.replies.append({'type': 'system', 'text': '[Agente IA] sin proveedor de IA activo'})
+            return {'action': 'error', 'message': ''}
+        result = agent_turn(provider, data, state, user_text, simulate=not self.live)
+        self.replies.append({'type': 'system', 'text': f"[Agente IA] {result.get('action')}"})
+        return result
 
     def ai(self, state, node, text):
         """Simulador: IA real (live) o clasificación aproximada por palabras clave."""
@@ -361,6 +374,13 @@ class Runner:
             source = _dig(self.vars, data.get('source_variable') or '')
             return self._run_ai(node, '' if source is None else str(source))
 
+        if ntype == 'ai_agent':
+            self.vars.pop(_agent_key(node), None)
+            if text:
+                self.t.text(text)
+            self.state['waiting'] = True
+            return None
+
         if ntype == 'handoff':
             self._handoff(data, text)
             return None
@@ -465,6 +485,48 @@ class Runner:
             return self._out(node, 'unknown')
         return self._out(node, 'success')
 
+    def _run_agent(self, node, user_text):
+        self.state['waiting'] = False
+        res = self.t.agent(self.state, node, user_text)
+        if res is None:
+            self.state['status'] = 'busy'
+            return None
+        return self.apply_agent_result(node, res)
+
+    def apply_agent_result(self, node, result):
+        """Aplica la decisión del agente: responder y esperar, pedir confirmación, terminar o pasar a asesor."""
+        data = node.get('data') or {}
+        self.state['status'] = 'active'
+        action = (result or {}).get('action')
+        message = (result or {}).get('message') or ''
+        mem = self.vars.setdefault(_agent_key(node), {})
+        if action in ('reply', 'confirm', 'confirm_again'):
+            mem['pending'] = result.get('pending') if action != 'reply' else None
+            if message:
+                self.t.text(message)
+            self.state['waiting'] = True
+            return None
+        mem['pending'] = None
+        if data.get('output_variable'):
+            self.vars[data['output_variable']] = {'result': action, 'turns': mem.get('turns', 0)}
+        if action == 'done':
+            if message:
+                self.t.text(message)
+            return self._out(node, 'done')
+        if action == 'handoff':
+            target = self._out(node, 'handoff')
+            if target:
+                if message:
+                    self.t.text(message)
+                return target
+            self._handoff({}, message or 'Te comunico con un asesor.')
+            return None
+        target = self._out(node, 'error') or self._out(node, 'handoff')
+        if target:
+            return target
+        self._handoff({}, 'Te comunico con un asesor para ayudarte mejor.')
+        return None
+
     def receive_file(self, info: dict):
         """El cliente envió un archivo mientras el bot espera una Pregunta que acepta archivos."""
         node = self.nodes.get(self.state.get('current'))
@@ -499,6 +561,15 @@ class Runner:
             if data.get('variable'):
                 self.vars[data['variable']] = chosen['label']
             return self.run_from(self._out(node, chosen['id']))
+
+        if ntype == 'ai_agent':
+            if not (value or '').strip():
+                return self._retry(node, 'No recibí tu mensaje, ¿puedes escribirlo?')
+            self.state['retries'] = 0
+            nxt = self._run_agent(node, value)
+            if nxt:
+                self.run_from(nxt)
+            return None
 
         if ntype == 'kb_answer':
             if not (value or '').strip():
@@ -574,6 +645,7 @@ class ChannelTransport(Transport):
         self.pending_ai = None
         self.pending_file = None
         self.pending_kb = None
+        self.pending_agent = None
 
     def _send(self, body, **kw):
         from apps.messaging.whatsapp import create_outbound
@@ -653,6 +725,12 @@ class ChannelTransport(Transport):
         self.pending_kb = node['id']
         return None
 
+    def agent(self, state, node, user_text):
+        # La IA (y las herramientas) se ejecutan en Celery; el texto queda pendiente
+        state['variables']['_agent_input'] = (user_text or '')[:2000]
+        self.pending_agent = node['id']
+        return None
+
 
 def build_whatsapp_interactive(body, options, kind, button_label):
     """Mensaje interactivo nativo de WhatsApp (botones: máx. 3 · lista: máx. 10)."""
@@ -724,6 +802,15 @@ def _persist(session, runner):
         except Exception:
             logger.exception('[Bot] No se pudo encolar la consulta: se ejecuta en línea')
             continue_after_kb(session.id, pending_kb)
+    pending_agent = getattr(runner.t, 'pending_agent', None)
+    if pending_agent:
+        runner.t.pending_agent = None
+        from .tasks import run_agent_step
+        try:
+            run_agent_step.delay(session.id, pending_agent)
+        except Exception:
+            logger.exception('[Bot] No se pudo encolar el agente IA: se ejecuta en línea')
+            continue_after_agent(session.id, pending_agent)
     pending_file = getattr(runner.t, 'pending_file', None)
     if pending_file:
         runner.t.pending_file = None
@@ -838,6 +925,56 @@ def handle_inbound(conv, message, created) -> bool:
         except Exception:
             pass
         return False
+
+
+def _agent_key(node):
+    return f"_agent_{node['id']}"
+
+
+def agent_turn(provider, data, state, user_text, *, conversation_id=None, simulate=False):
+    """Un turno del agente IA sobre la memoria guardada en las variables de la sesión."""
+    from .agent import resolve_confirmation, step
+    node_mem_key = f"_agent_{state.get('current')}"
+    mem = state['variables'].setdefault(node_mem_key, {})
+    pending = mem.get('pending')
+    if pending:
+        return resolve_confirmation(provider, data, mem, pending, user_text,
+                                    conversation_id=conversation_id, simulate=simulate)
+    return step(provider, data, mem, user_text, conversation_id=conversation_id, simulate=simulate)
+
+
+def continue_after_agent(session_id, node_id):
+    """Tarea Celery: turno del agente IA (puede ejecutar herramientas) y continuación del flujo."""
+    from apps.messaging.routing import auto_assign
+    from .models import AIProvider, BotSession
+
+    session = BotSession.objects.select_related('conversation', 'version', 'conversation__channel').filter(
+        pk=session_id).first()
+    if not session or not session.version or session.status != 'busy':
+        return
+    conv = session.conversation
+    runner = Runner(session.version.definition, _state_from(session), ChannelTransport(conv, session))
+    node = runner.nodes.get(node_id)
+    if not node:
+        return
+    data = node.get('data') or {}
+    provider = AIProvider.objects.filter(pk=data.get('provider_id'), is_active=True).first()
+    text = runner.vars.pop('_agent_input', '')
+    try:
+        if not provider:
+            result = {'action': 'error', 'message': ''}
+        else:
+            runner.state['current'] = node_id
+            result = agent_turn(provider, data, runner.state, text, conversation_id=conv.id)
+        target = runner.apply_agent_result(node, result)
+        if target:
+            runner.run_from(target)
+        _persist(session, runner)
+    except Exception:
+        logger.exception(f'[Bot] Error en el agente IA de la conv {conv.id}')
+        session.status = 'error'
+        session.save(update_fields=['status'])
+        auto_assign(conv)
 
 
 def continue_after_connector(session_id, node_id):

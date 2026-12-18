@@ -21,6 +21,7 @@ export const BLOCKS: Record<string, BlockMeta> = {
   kb_answer: { label: 'Responder con base de conocimiento', icon: 'i-heroicons-book-open', color: 'fuchsia', help: 'Responde preguntas frecuentes con los artículos de la empresa' },
   analyze_file: { label: 'Analizar archivo', icon: 'i-heroicons-document-magnifying-glass', color: 'fuchsia', help: 'Lee fotos, documentos y audios (OCR local) y extrae datos' },
   ai_intent: { label: 'Entender intención (IA)', icon: 'i-heroicons-sparkles', color: 'fuchsia', help: 'Entiende lo que escribe el cliente y extrae datos' },
+  ai_agent: { label: 'Agente IA con herramientas', icon: 'i-heroicons-cpu-chip', color: 'fuchsia', help: 'Conversa y usa conectores (con confirmación del cliente)' },
   handoff: { label: 'Pasar a asesor', icon: 'i-heroicons-user', color: 'rose', help: 'Asigna la conversación a un agente' },
   end: { label: 'Fin', icon: 'i-heroicons-stop-circle', color: 'gray', help: 'Despide y cierra la conversación' },
 }
@@ -29,7 +30,7 @@ export const PALETTE = [
   { group: 'Mensajes', items: ['message', 'buttons', 'list', 'question'] },
   { group: 'Lógica', items: ['condition', 'business_hours', 'set_variable'] },
   { group: 'Integraciones', items: ['connector', 'dynamic_list'] },
-  { group: 'Inteligencia artificial', items: ['ai_intent', 'kb_answer', 'analyze_file'] },
+  { group: 'Inteligencia artificial', items: ['ai_intent', 'ai_agent', 'kb_answer', 'analyze_file'] },
   { group: 'Salida', items: ['handoff', 'end'] },
 ]
 
@@ -72,6 +73,7 @@ const FIXED_OUTPUTS: Record<string, { id: string, label: string }[]> = {
   connector: [{ id: 'success', label: 'Éxito' }, { id: 'empty', label: 'Sin resultados' }, { id: 'error', label: 'Error' }],
   dynamic_list: [{ id: 'next', label: 'Elemento elegido' }, { id: 'empty', label: 'Lista vacía' }],
   kb_answer: [{ id: 'answered', label: 'Respondida' }, { id: 'not_found', label: 'Sin respuesta' }, { id: 'error', label: 'Error' }],
+  ai_agent: [{ id: 'done', label: 'Resuelto' }, { id: 'handoff', label: 'Pide asesor' }, { id: 'error', label: 'Error de IA' }],
   handoff: [],
   end: [],
 }
@@ -135,6 +137,11 @@ export function defaultData(kind: string): any {
         { id: 'asesor', name: 'Hablar con un asesor', description: 'Pide atención humana', examples: 'quiero hablar con alguien' },
       ],
       fields: [],
+    }
+    case 'ai_agent': return {
+      title, text: '¡Hola! Soy el asistente virtual. ¿En qué te puedo ayudar?', provider_id: null,
+      company: '', instructions: 'Sé amable y breve. Solo ayuda con temas de la empresa.', max_turns: 12,
+      output_variable: 'agente', tools: [],
     }
     case 'handoff': return { title, text: 'Te comunico con un asesor, un momento por favor.', campaign_id: null, note: '' }
     case 'end': return { title, text: '¡Gracias por escribirnos!' }

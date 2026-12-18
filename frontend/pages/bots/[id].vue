@@ -108,7 +108,7 @@
 
         <!-- Texto -->
         <UFormGroup
-          v-if="['message','buttons','list','question','dynamic_list','handoff','end','connector','analyze_file'].includes(kind) || (['ai_intent','kb_answer'].includes(kind) && d.source !== 'variable')"
+          v-if="['message','buttons','list','question','dynamic_list','handoff','end','connector','analyze_file','ai_agent'].includes(kind) || (['ai_intent','kb_answer'].includes(kind) && d.source !== 'variable')"
           :label="['connector','analyze_file'].includes(kind) ? 'Mensaje de espera (opcional)' : 'Texto'"
           :hint="`${(d.text || '').length}/1024`"
         >
@@ -358,6 +358,58 @@
           </p>
         </template>
 
+        <!-- Agente IA con herramientas -->
+        <template v-if="kind === 'ai_agent'">
+          <UAlert
+            v-if="!catalog.ai_providers?.length"
+            color="orange" variant="soft" icon="i-heroicons-exclamation-triangle"
+            description="No hay proveedores de IA activos. Configure uno en Administración › Inteligencia artificial."
+          />
+          <UFormGroup label="Proveedor de IA" required>
+            <USelect v-model="d.provider_id" :options="aiProviderOptions" size="sm" placeholder="Seleccione" />
+          </UFormGroup>
+          <UFormGroup label="Nombre de la empresa"><UInput v-model="d.company" size="sm" placeholder="Vozip Colombia" /></UFormGroup>
+          <UFormGroup label="Instrucciones" hint="Qué hace y qué no">
+            <UTextarea v-model="d.instructions" :rows="3" size="sm" placeholder="Ayuda a consultar y crear tickets de soporte. No des precios." />
+          </UFormGroup>
+          <div>
+            <p class="text-sm font-medium mb-1">Herramientas ({{ d.tools.length }}/10)</p>
+            <div v-for="(t, i) in d.tools" :key="i" class="border rounded p-2 mb-2 space-y-1">
+              <div class="flex gap-1">
+                <UInput v-model="t.id" size="xs" placeholder="id (ej. crear_ticket)" class="flex-1"
+                        @update:model-value="t.id = String($event).toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40)" />
+                <UButton size="xs" color="red" variant="ghost" icon="i-heroicons-x-mark" @click="d.tools.splice(i, 1)" />
+              </div>
+              <USelect v-model="t.connector_id" :options="connectorOptions" size="xs" placeholder="Conector" @change="t.action = ''" />
+              <USelect v-model="t.action" :options="toolActionOptions(t)" size="xs" placeholder="Acción" />
+              <UInput v-model="t.description" size="xs" placeholder="Para qué sirve (lo lee la IA)" />
+              <div v-if="toolAction(t)?.inputs?.length" class="text-[11px] text-gray-500">
+                Parámetros que pedirá la IA: {{ toolAction(t).inputs.filter((p: any) => !(t.fixed_inputs || {})[p.name]).map((p: any) => p.label || p.name).join(', ') }}
+              </div>
+              <details v-if="toolAction(t)?.inputs?.length" class="text-xs">
+                <summary class="cursor-pointer text-gray-500">Valores fijos (la IA no los puede cambiar)</summary>
+                <UFormGroup v-for="inp in toolAction(t).inputs" :key="inp.name" :label="inp.label || inp.name" class="mt-1">
+                  <UInput :model-value="(t.fixed_inputs || {})[inp.name] || ''" size="xs" placeholder="(lo decide la IA)"
+                          @update:model-value="setFixed(t, inp.name, $event)" />
+                </UFormGroup>
+              </details>
+              <UCheckbox v-model="t.confirm" label="Pedir confirmación al cliente antes de ejecutar" />
+            </div>
+            <UButton size="xs" variant="soft" icon="i-heroicons-plus" :disabled="d.tools.length >= 10"
+                     @click="d.tools.push({ id: `herramienta_${d.tools.length + 1}`, connector_id: null, action: '', description: '', confirm: true, fixed_inputs: {} })">
+              Agregar herramienta
+            </UButton>
+          </div>
+          <UFormGroup label="Máximo de turnos" hint="Después pasa a un asesor">
+            <UInput v-model.number="d.max_turns" type="number" min="1" max="50" size="sm" />
+          </UFormGroup>
+          <UFormGroup label="Guardar resultado en"><UInput v-model="d.output_variable" size="sm" /></UFormGroup>
+          <p class="text-[11px] text-gray-400">
+            Las acciones que modifican datos (crear, agendar, cancelar) deberían pedir confirmación: el sistema muestra al cliente
+            un resumen con los datos y solo ejecuta si responde «sí». Los datos personales se ocultan antes de enviarse a la IA.
+          </p>
+        </template>
+
         <!-- Asesor -->
         <template v-if="kind === 'handoff'">
           <UFormGroup label="Campaña / cola de destino" hint="Vacío: la del canal">
@@ -493,6 +545,22 @@ const currentConnector = computed(() => catalog.value.connectors.find((c: any) =
 const actionOptions = computed(() => (currentConnector.value?.actions || []).map((a: any) => ({ label: a.label, value: a.name })))
 const currentAction = computed(() => currentConnector.value?.actions.find((a: any) => a.name === d.value.action))
 const aiProviderOptions = computed(() => (catalog.value.ai_providers || []).map((p: any) => ({ label: `${p.name} (${p.model})`, value: p.id })))
+function toolConnector(t: any) {
+  return catalog.value.connectors.find((c: any) => c.id === Number(t.connector_id))
+}
+function toolActionOptions(t: any) {
+  return (toolConnector(t)?.actions || []).map((a: any) => ({ label: a.label, value: a.name }))
+}
+function toolAction(t: any) {
+  return toolConnector(t)?.actions.find((a: any) => a.name === t.action)
+}
+function setFixed(t: any, name: string, value: any) {
+  const v = String(value ?? '')
+  const fixed = { ...(t.fixed_inputs || {}) }
+  if (v) fixed[name] = v
+  else delete fixed[name]
+  t.fixed_inputs = fixed
+}
 function addIntent() {
   d.value.intents.push({ id: `intencion_${d.value.intents.length + 1}`, name: '', description: '', examples: '' })
 }

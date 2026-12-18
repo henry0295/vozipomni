@@ -21,6 +21,13 @@ def run_ai_step(session_id: int, node_id: str):
     continue_after_ai(session_id, node_id)
 
 
+@shared_task(name='chatbot.run_agent_step', ignore_result=True)
+def run_agent_step(session_id: int, node_id: str):
+    """Turno del bloque «Agente IA con herramientas»."""
+    from .engine import continue_after_agent
+    continue_after_agent(session_id, node_id)
+
+
 @shared_task(name='chatbot.run_kb_step', ignore_result=True)
 def run_kb_step(session_id: int, node_id: str):
     """Responde con la base de conocimiento en un bloque «Responder con base de conocimiento»."""

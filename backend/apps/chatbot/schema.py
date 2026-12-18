@@ -16,6 +16,7 @@ Salidas (sourceHandle) por tipo de bloque:
   business_hours                                      → open, closed
   connector                                           → success, empty, error
   ai_intent                                           → intent:<id>, unknown, error
+  ai_agent                                            → done, handoff, error
   end, handoff                                        → (ninguna)
 """
 import re
@@ -33,10 +34,11 @@ NODE_TYPES = {
     'ai_intent': None,        # salidas dinámicas: intent:<id> + unknown + error
     'analyze_file': None,     # success|unreadable|error  (classify: cat:<id> + unknown)
     'kb_answer': {'answered', 'not_found', 'error'},
+    'ai_agent': {'done', 'handoff', 'error'},
     'handoff': set(),
     'end': set(),
 }
-WAITING_TYPES = {'buttons', 'list', 'question', 'dynamic_list'}
+WAITING_TYPES = {'buttons', 'list', 'question', 'dynamic_list', 'ai_agent'}
 VALIDATIONS = {'text', 'number', 'email', 'phone', 'date', 'document', 'regex'}
 ACCEPT_TYPES = {'text', 'image', 'document', 'image_or_document', 'audio', 'file'}
 FILE_MODES = {'ocr', 'extract', 'classify', 'vision'}
@@ -174,6 +176,31 @@ def validate_definition(d: dict, *, connectors_ids=None, ai_ids=None) -> list:
                 errors.append(f'Bloque "{label}": falta el texto que invita a preguntar')
             if not VAR_RE.match(data.get('output_variable') or ''):
                 errors.append(f'Bloque "{label}": variable de resultado inválida')
+        if ntype == 'ai_agent':
+            if not data.get('provider_id'):
+                errors.append(f'Bloque "{label}": elija el proveedor de IA')
+            elif ai_ids is not None and int(data['provider_id']) not in ai_ids:
+                errors.append(f'Bloque "{label}": el proveedor de IA no existe o está inactivo')
+            if not (data.get('text') or '').strip():
+                errors.append(f'Bloque "{label}": falta el saludo para el cliente')
+            tools = data.get('tools') or []
+            if len(tools) > 10:
+                errors.append(f'Bloque "{label}": máximo 10 herramientas')
+            tids = [t.get('id') for t in tools]
+            if len(tids) != len(set(tids)) or any(not VAR_RE.match(str(t or '')) for t in tids):
+                errors.append(f'Bloque "{label}": cada herramienta necesita un id único (letras, números y _)')
+            for t in tools:
+                if not t.get('connector_id') or not t.get('action'):
+                    errors.append(f'Bloque "{label}": la herramienta "{t.get("id")}" necesita conector y acción')
+                elif connectors_ids is not None and int(t['connector_id']) not in connectors_ids:
+                    errors.append(f'Bloque "{label}": el conector de "{t.get("id")}" no existe o está inactivo')
+            try:
+                if not 1 <= int(data.get('max_turns') or 12) <= 50:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append(f'Bloque "{label}": máximo de turnos entre 1 y 50')
+            if data.get('output_variable') and not VAR_RE.match(data['output_variable']):
+                errors.append(f'Bloque "{label}": variable de resultado inválida')
         if ntype == 'question' and (data.get('accept') or 'text') not in ACCEPT_TYPES:
             errors.append(f'Bloque "{label}": tipo de respuesta desconocido')
         if ntype == 'analyze_file':
@@ -244,7 +271,7 @@ def _non_waiting_cycle(d, nmap, start):
     while stack:
         cur, depth = stack.pop()
         node = nmap.get(cur)
-        if not node or node.get('type') in WAITING_TYPES or node.get('type') in ('connector', 'ai_intent', 'analyze_file', 'kb_answer'):
+        if not node or node.get('type') in WAITING_TYPES or node.get('type') in ('connector', 'ai_intent', 'analyze_file', 'kb_answer', 'ai_agent'):
             continue
         for e in d.get('edges', []):
             if e.get('source') != cur:
