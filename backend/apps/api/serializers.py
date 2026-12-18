@@ -519,6 +519,15 @@ class QueueSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         from apps.telephony.numbering import conflict, next_free
+        from apps.telephony.asterisk_config import is_valid_audio_name
+        for field in ('csat_prompt', 'csat_thanks'):
+            value = (attrs.get(field) or '').strip()
+            if value and not is_valid_audio_name(value):
+                raise serializers.ValidationError({field: 'Debe ser un audio cargado (p. ej. custom/encuesta), no un texto.'})
+        enabled = attrs.get('csat_enabled', getattr(self.instance, 'csat_enabled', False))
+        prompt = attrs.get('csat_prompt', getattr(self.instance, 'csat_prompt', ''))
+        if enabled and not (prompt or '').strip():
+            raise serializers.ValidationError({'csat_prompt': 'Seleccione el audio de la encuesta ("califique de 1 a 5").'})
         ext = str(attrs.get('extension') or '').strip()
         if not ext:
             if self.instance and 'extension' not in attrs:

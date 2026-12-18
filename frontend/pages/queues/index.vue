@@ -325,6 +325,29 @@
                   description="La música en espera se reproduce mientras el llamante aguarda a ser atendido. Puedes configurar clases personalizadas en /var/lib/asterisk/moh/"
                 />
               </div>
+
+              <!-- Encuesta CSAT -->
+              <div class="border border-gray-200 rounded-lg p-4 space-y-4">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h4 class="font-medium text-gray-800">Encuesta de satisfacción (CSAT)</h4>
+                    <p class="text-sm text-gray-500">Cuando el agente cuelga, el cliente califica la atención marcando de 1 a 5.</p>
+                  </div>
+                  <UToggle v-model="form.csat_enabled" />
+                </div>
+                <div v-if="form.csat_enabled" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <UFormGroup label="Audio de la encuesta" required help="Ej: «Califique la atención de 1 a 5». Súbalo en IVR > Carga de audio.">
+                    <USelectMenu v-if="audioOptions.length" v-model="form.csat_prompt" :options="audioOptions"
+                                 value-attribute="value" option-attribute="label" searchable placeholder="Seleccione el audio" />
+                    <UInput v-else v-model="form.csat_prompt" placeholder="custom/encuesta" />
+                  </UFormGroup>
+                  <UFormGroup label="Audio de agradecimiento" help="Vacío = «Gracias» del sistema">
+                    <USelectMenu v-if="audioOptions.length" v-model="form.csat_thanks" :options="[{ label: '— Del sistema —', value: '' }, ...audioOptions]"
+                                 value-attribute="value" option-attribute="label" searchable placeholder="Del sistema" />
+                    <UInput v-else v-model="form.csat_thanks" placeholder="custom/gracias" />
+                  </UFormGroup>
+                </div>
+              </div>
             </div>
           </template>
 
@@ -394,6 +417,9 @@ interface QueueItem {
   max_callers: number
   service_level: number
   wrap_up_time: number
+  csat_enabled?: boolean
+  csat_prompt?: string
+  csat_thanks?: string
   is_active: boolean
   agent_ids: number[]
 }
@@ -468,6 +494,9 @@ const defaultForm = () => ({
   max_callers: 0,
   service_level: 60,
   wrap_up_time: 0,
+  csat_enabled: false,
+  csat_prompt: '',
+  csat_thanks: '',
   is_active: true,
   agent_ids: [] as number[]
 })
@@ -559,8 +588,16 @@ const resetForm = () => {
   editingId.value = null
 }
 
+// Audios cargados (mismo catálogo que el IVR)
+const audioOptions = ref<{ label: string; value: string }[]>([])
+const loadAudioOptions = async () => {
+  const { data } = await apiFetch<any>('/telephony/ivr/audio_catalog/')
+  audioOptions.value = (data.value?.items || []).filter((i: any) => String(i.value).startsWith('custom/'))
+}
+
 onMounted(() => {
   loadQueues()
   loadAgentOptions()
+  loadAudioOptions()
 })
 </script>

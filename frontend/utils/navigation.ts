@@ -88,6 +88,7 @@ export const NAVIGATION: NavItem[] = [
       { label: 'Evaluaciones', icon: 'i-heroicons-star', to: '/quality', roles: ADMIN_SUP_ANALYST },
       { label: 'Plantillas de evaluación', icon: 'i-heroicons-clipboard-document-list', to: '/quality/templates', roles: ADMIN_SUP },
       { label: 'Grabaciones', icon: 'i-heroicons-microphone', to: '/recordings', roles: ADMIN_SUP_ANALYST },
+      { label: 'Encuestas CSAT', icon: 'i-heroicons-face-smile', to: '/quality/csat', roles: ADMIN_SUP_ANALYST },
     ],
   },
 

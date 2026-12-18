@@ -20,6 +20,8 @@ from apps.telephony.views import SIPTrunkViewSet
 from apps.messaging.views import MetaWebhookView
 from apps.reports.views import ReportViewSet as ReportViewSetFull
 
+from apps.queues.csat_views import CSATViewSet  # noqa: E402
+
 router = DefaultRouter()
 # Usuarios: gestión completa con contraseña y roles (solo admin)
 router.register(r'users', UserAdminViewSet, basename='user')
@@ -48,6 +50,7 @@ router.register(r'audits', AuditViewSet, basename='audit')
 # Contact Center features avanzados
 router.register(r'callbacks', CallbackViewSet, basename='callback')
 router.register(r'webhooks', WebhookViewSet, basename='webhook')
+router.register(r'csat', CSATViewSet, basename='csat')
 
 from apps.users.settings_views import SystemSettingsView, AlertTestView
 

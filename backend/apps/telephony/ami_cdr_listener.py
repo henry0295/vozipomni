@@ -766,6 +766,29 @@ def _process_attended_transfer(event: dict):
         logger.info(f"[TRANSFER] Transferencia asistida {uniqueid} → {dest_exten}")
 
 
+def _save_csat(event: dict):
+    """UserEvent(VozipCSAT) de [vozipcx-csat]: Queue, Score, Uniqueid, Agent, Caller."""
+    try:
+        score = int((event.get('Score') or '').strip())
+    except ValueError:
+        return
+    if not 1 <= score <= 5:
+        return
+    uniqueid = (event.get('Uniqueid') or event.get('UniqueID') or '').strip()
+    try:
+        from apps.queues.models import CSATResponse
+        from apps.telephony.models import Call
+        agent = _find_agent_by_extension(_extract_extension(event.get('Agent', '')))
+        call = Call.objects.filter(unique_id=uniqueid).first() if uniqueid else None
+        CSATResponse.objects.create(
+            queue=_find_queue_by_name(event.get('Queue', '')), agent=agent or (call.agent if call else None),
+            call=call, unique_id=uniqueid, caller=(event.get('Caller') or '')[:40], score=score,
+        )
+        logger.info(f"[CSAT] {score}/5 cola={event.get('Queue')} llamada={uniqueid}")
+    except Exception as e:
+        logger.error(f"[CSAT] No se pudo guardar la respuesta: {e}")
+
+
 def _process_user_event(event: dict):
     """
     UserEvent(DialerAMD) emitido por [outbound-queue]:
@@ -773,6 +796,9 @@ def _process_user_event(event: dict):
     Vincula la llamada a la campaña/contacto y marca los contestadores.
     """
     name = event.get('UserEvent') or ''
+    if name == 'VozipCSAT':
+        _save_csat(event)
+        return
     if name == 'VozipFraud':
         # Llamada bloqueada por [vozip-outbound-policy]
         try:

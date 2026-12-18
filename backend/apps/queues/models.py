@@ -37,6 +37,12 @@ class Queue(models.Model):
     max_callers = models.IntegerField(default=0, help_text="0 = ilimitado", verbose_name='Máx. llamadas')
     service_level = models.IntegerField(default=60, help_text="Segundos", verbose_name='Nivel de servicio')
     wrap_up_time = models.IntegerField(default=0, verbose_name='Tiempo post-llamada (seg)')
+
+    # Encuesta de satisfacción (CSAT) al colgar el agente: el cliente marca 1-5
+    csat_enabled = models.BooleanField(default=False, verbose_name='Encuesta CSAT')
+    csat_prompt = models.CharField(max_length=200, blank=True, verbose_name='Audio de la encuesta',
+                                   help_text='Ej: custom/encuesta ("califique la atención de 1 a 5")')
+    csat_thanks = models.CharField(max_length=200, blank=True, verbose_name='Audio de agradecimiento')
     
     # Estado
     is_active = models.BooleanField(default=True, verbose_name='Activa')
@@ -112,3 +118,25 @@ class QueueStats(models.Model):
     
     def __str__(self):
         return f"Stats: {self.queue.name}"
+
+
+
+class CSATResponse(models.Model):
+    """Respuesta de la encuesta CSAT (1 = muy insatisfecho ... 5 = muy satisfecho)."""
+    queue = models.ForeignKey(Queue, on_delete=models.SET_NULL, null=True, blank=True, related_name='csat_responses')
+    agent = models.ForeignKey('agents.Agent', on_delete=models.SET_NULL, null=True, blank=True, related_name='csat_responses')
+    call = models.ForeignKey('telephony.Call', on_delete=models.SET_NULL, null=True, blank=True, related_name='csat_responses')
+    unique_id = models.CharField(max_length=64, db_index=True, verbose_name='Uniqueid Asterisk')
+    caller = models.CharField(max_length=40, blank=True, verbose_name='Número del cliente')
+    score = models.PositiveSmallIntegerField(verbose_name='Calificación')
+    channel = models.CharField(max_length=20, default='voice', verbose_name='Canal')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'csat_responses'
+        ordering = ['-created_at']
+        verbose_name = 'Respuesta CSAT'
+        verbose_name_plural = 'Respuestas CSAT'
+
+    def __str__(self):
+        return f'{self.score} ({self.queue_id})'

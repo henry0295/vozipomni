@@ -262,7 +262,8 @@ class AsteriskConfigGenerator:
                         f"exten => {queue.extension},1,NoOp(Cola: {queue.name})",
                         f" same => n,Answer()",
                         f" same => n,MixMonitor(${{STRFTIME(${{EPOCH}},,%Y%m%d-%H%M%S)}}_${{UNIQUEID}}_{queue.extension}_${{CALLERID(num)}}.wav,ab)",
-                        f" same => n,Queue({queue.name},tT,,,{max_wait})",
+                        f" same => n,{self._queue_app(queue.name, max_wait)}",
+                        *self._csat_steps(queue.name),
                         " same => n,Hangup()",
                         "",
                     ])
@@ -363,7 +364,8 @@ class AsteriskConfigGenerator:
         for ivr_obj in ivrs:
             def append_ivr_route(dest_type, dest_value, first_step):
                 if dest_type == 'queue':
-                    config.append(f"{first_step},Queue({dest_value},tT,,,300)")
+                    config.append(f"{first_step},{AsteriskConfigGenerator._queue_app(dest_value, 300)}")
+                    config.extend(AsteriskConfigGenerator._csat_steps(dest_value))
                 elif dest_type == 'extension':
                     config.append(f"{first_step},Dial(PJSIP/{dest_value},30,trg)")
                 elif dest_type == 'ivr':
@@ -461,11 +463,55 @@ class AsteriskConfigGenerator:
                 append_ivr_route(timeout_destination_type, timeout_destination, " same => n")
             config.append(" same => n,Hangup()")
 
+        config.extend(self._csat_context())
+
         # Contexto antifraude al final (las rutas salientes lo llaman con GoSub)
         config.extend(outbound_policy_dialplan(security_policy))
         
         return '\n'.join(config)
     
+    @staticmethod
+    def _csat_queue(name):
+        from apps.queues.models import Queue
+        q = Queue.objects.filter(name=name, is_active=True, csat_enabled=True).only(
+            'name', 'csat_prompt', 'csat_thanks').first()
+        return q if q and safe_audio(q.csat_prompt, f'CSAT {name}') else None
+
+    @staticmethod
+    def _queue_app(name, max_wait):
+        """Queue(); con CSAT se añade la opción c (seguir en el dialplan si cuelga el agente)."""
+        opts = 'tTc' if AsteriskConfigGenerator._csat_queue(name) else 'tT'
+        return f"Queue({name},{opts},,,{max_wait})"
+
+    @staticmethod
+    def _csat_steps(name):
+        q = AsteriskConfigGenerator._csat_queue(name)
+        if not q:
+            return []
+        thanks = safe_audio(q.csat_thanks, f'CSAT {name} gracias') or 'auth-thankyou'
+        # Solo si la llamada llegó a un agente (MEMBERINTERFACE) y el cliente sigue en línea
+        args = f"{name},{safe_audio(q.csat_prompt)},{thanks}"
+        return [f" same => n,GoSubIf($[\"${{MEMBERINTERFACE}}\" != \"\"]?vozipcx-csat,s,1({args}))"]
+
+    @staticmethod
+    def _csat_context():
+        return [
+            "",
+            "; ====== ENCUESTA CSAT (al colgar el agente; ARG1=cola ARG2=audio ARG3=gracias) ======",
+            "[vozipcx-csat]",
+            "exten => s,1,NoOp(Encuesta CSAT cola ${ARG1})",
+            " same => n,Set(CSAT_TRIES=0)",
+            " same => n(ask),Read(CSAT,${ARG2},1,,1,6)",
+            " same => n,GotoIf(${REGEX(\"^[1-5]$\" ${CSAT})}?ok)",
+            " same => n,Set(CSAT_TRIES=$[${CSAT_TRIES}+1])",
+            " same => n,GotoIf($[${CSAT_TRIES} < 2]?ask)",
+            " same => n,Return()",
+            " same => n(ok),UserEvent(VozipCSAT,Queue: ${ARG1},Score: ${CSAT},Uniqueid: ${UNIQUEID},"
+            "Agent: ${MEMBERINTERFACE},Caller: ${CALLERID(num)})",
+            " same => n,Playback(${ARG3})",
+            " same => n,Return()",
+        ]
+
     @staticmethod
     def _append_inbound_destination(config, route):
         """Pasos del dialplan hacia el destino de una ruta entrante."""
@@ -475,7 +521,8 @@ class AsteriskConfigGenerator:
         elif route.destination_type == 'ivr':
             config.append(f" same => n,Goto(ivr-{route.destination},s,1)")
         elif route.destination_type == 'queue':
-            config.append(f" same => n,Queue({route.destination},tT,,,300)")
+            config.append(f" same => n,{AsteriskConfigGenerator._queue_app(route.destination, 300)}")
+            config.extend(AsteriskConfigGenerator._csat_steps(route.destination))
         elif route.destination_type == 'voicemail':
             config.append(f" same => n,VoiceMail({route.destination}@default)")
         elif route.destination_type == 'announcement':
