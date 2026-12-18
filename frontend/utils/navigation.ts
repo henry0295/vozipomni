@@ -134,6 +134,7 @@ export const NAVIGATION: NavItem[] = [
       { label: 'Email, chat web y redes', icon: 'i-heroicons-globe-alt', to: '/settings/channels', roles: ADMIN },
       { label: 'Grupos y pausas', icon: 'i-heroicons-adjustments-horizontal', to: '/settings/advanced', roles: ADMIN_SUP },
       { label: 'Webhooks', icon: 'i-heroicons-link', to: '/webhooks', roles: ADMIN_SUP },
+      { label: 'Claves de API', icon: 'i-heroicons-key', to: '/api-keys', roles: ADMIN },
       { label: 'Conectores (GLPI, APIs)', icon: 'i-heroicons-bolt', to: '/connectors', roles: ADMIN_SUP },
       { label: 'Inteligencia artificial', icon: 'i-heroicons-sparkles', to: '/ai-providers', roles: ADMIN_SUP },
       { label: 'Configuración', icon: 'i-heroicons-cog-6-tooth', to: '/settings', roles: ADMIN },

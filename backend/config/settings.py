@@ -357,6 +357,7 @@ REST_FRAMEWORK = {
     # X-Forwarded-For y no la que envía el cliente (evita saltarse el throttle)
     'NUM_PROXIES': 1,
     'DEFAULT_AUTHENTICATION_CLASSES': [
+        'apps.users.api_keys.ApiKeyAuthentication',
         'core.auth_cookies.CookieJWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],

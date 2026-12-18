@@ -39,3 +39,5 @@ class User(AbstractUser):
 
 from .system_settings import SystemSettings  # noqa: E402,F401
 
+from .api_keys import ApiKey  # noqa: E402,F401
+

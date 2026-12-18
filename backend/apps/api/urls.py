@@ -22,6 +22,7 @@ from apps.reports.views import ReportViewSet as ReportViewSetFull
 
 from apps.queues.csat_views import CSATViewSet  # noqa: E402
 from apps.contacts import habeas_views as hv  # noqa: E402
+from apps.users.api_key_views import ApiKeyViewSet  # noqa: E402
 
 router = DefaultRouter()
 # Usuarios: gestión completa con contraseña y roles (solo admin)
@@ -52,6 +53,7 @@ router.register(r'audits', AuditViewSet, basename='audit')
 router.register(r'callbacks', CallbackViewSet, basename='callback')
 router.register(r'webhooks', WebhookViewSet, basename='webhook')
 router.register(r'csat', CSATViewSet, basename='csat')
+router.register(r'api-keys', ApiKeyViewSet, basename='api-key')
 
 from apps.users.settings_views import SystemSettingsView, AlertTestView
 
