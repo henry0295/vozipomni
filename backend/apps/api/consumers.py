@@ -314,8 +314,12 @@ class RealtimeDashboardConsumer(AsyncWebsocketConsumer):
         await self.accept()
         logger.info(f"Dashboard connected: {self.user.username}")
         
-        # Enviar datos iniciales
-        await self.send_initial_data()
+        # Enviar datos iniciales: si una consulta falla, la conexión sigue abierta
+        # (antes la excepción cerraba el socket y el panel alternaba En vivo/Desconectado)
+        try:
+            await self.send_initial_data()
+        except Exception as e:
+            logger.error(f"Dashboard: error enviando datos iniciales: {e}")
     
     async def disconnect(self, close_code):
         """Cliente desconectado"""
@@ -478,7 +482,7 @@ class RealtimeDashboardConsumer(AsyncWebsocketConsumer):
                 'id': queue.id,
                 'name': queue.name,
                 'strategy': queue.strategy,
-                'members_count': queue.queuemember_set.filter(paused=False).count(),
+                'members_count': queue.members.filter(paused=False).count(),
                 'calls_waiting': stats.calls_waiting if stats else 0,
                 'calls_completed': stats.calls_completed if stats else 0,
                 'calls_abandoned': stats.calls_abandoned if stats else 0,
