@@ -149,3 +149,7 @@ class Blacklist(models.Model):
     
     def __str__(self):
         return self.phone
+
+
+from .habeas import ConsentRecord, DataSubjectRequest  # noqa: E402,F401
+

@@ -21,6 +21,7 @@ from apps.messaging.views import MetaWebhookView
 from apps.reports.views import ReportViewSet as ReportViewSetFull
 
 from apps.queues.csat_views import CSATViewSet  # noqa: E402
+from apps.contacts import habeas_views as hv  # noqa: E402
 
 router = DefaultRouter()
 # Usuarios: gestión completa con contraseña y roles (solo admin)
@@ -72,6 +73,11 @@ urlpatterns = [
     path('', include(router.urls)),
 
     # Telephony
+    path('habeas-data/search/', hv.HabeasSearchView.as_view(), name='habeas-search'),
+    path('habeas-data/export/', hv.HabeasExportView.as_view(), name='habeas-export'),
+    path('habeas-data/erase/', hv.HabeasEraseView.as_view(), name='habeas-erase'),
+    path('habeas-data/consents/', hv.ConsentListView.as_view(), name='habeas-consents'),
+    path('habeas-data/requests/', hv.RequestListView.as_view(), name='habeas-requests'),
     path('system/settings/', SystemSettingsView.as_view(), name='system-settings'),
     path('system/alerts/test/', AlertTestView.as_view(), name='system-alerts-test'),
     path('telephony/', include('apps.telephony.urls')),
