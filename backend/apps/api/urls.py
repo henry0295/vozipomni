@@ -23,6 +23,7 @@ from apps.reports.views import ReportViewSet as ReportViewSetFull
 from apps.queues.csat_views import CSATViewSet  # noqa: E402
 from apps.contacts import habeas_views as hv  # noqa: E402
 from apps.users.api_key_views import ApiKeyViewSet  # noqa: E402
+from apps.contacts import crm_views  # noqa: E402
 
 router = DefaultRouter()
 # Usuarios: gestión completa con contraseña y roles (solo admin)
@@ -80,6 +81,9 @@ urlpatterns = [
     path('habeas-data/erase/', hv.HabeasEraseView.as_view(), name='habeas-erase'),
     path('habeas-data/consents/', hv.ConsentListView.as_view(), name='habeas-consents'),
     path('habeas-data/requests/', hv.RequestListView.as_view(), name='habeas-requests'),
+    path('crm/sso/', crm_views.CrmSsoView.as_view(), name='crm-sso'),
+    path('crm/lookup/', crm_views.CrmLookupView.as_view(), name='crm-lookup'),
+    path('crm/status/', crm_views.CrmStatusView.as_view(), name='crm-status'),
     path('system/settings/', SystemSettingsView.as_view(), name='system-settings'),
     path('system/alerts/test/', AlertTestView.as_view(), name='system-alerts-test'),
     path('telephony/', include('apps.telephony.urls')),

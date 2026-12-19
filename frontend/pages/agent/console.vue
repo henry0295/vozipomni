@@ -150,6 +150,8 @@
                         </div>
                       </div>
 
+                      <CrmCard :phone="currentContact.phone || agentStore.currentCall?.remoteNumber" :contact-id="(currentContact as any).id || null" />
+
                       <!-- Historial de llamadas del contacto -->
                       <div class="pt-3 border-t">
                         <p class="text-sm font-medium text-gray-700 mb-2">Historial de Llamadas</p>

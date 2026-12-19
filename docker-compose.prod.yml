@@ -47,6 +47,11 @@ x-django-env: &django-env
   # Transcripción local de audios entrantes (vacío = desactivada)
   TRANSCRIBER_URL: ${TRANSCRIBER_URL-http://transcriber:9000}
   TRANSCRIBE_INBOUND_AUDIO: ${TRANSCRIBE_INBOUND_AUDIO:-true}
+  # CRM integrado (deploy.sh --with-crm)
+  CRM_ENABLED: ${CRM_ENABLED:-false}
+  CRM_INTERNAL_URL: http://crm:8080
+  CRM_SSO_SECRET: ${CRM_SSO_SECRET:-}
+  CRM_API_TOKEN: ${CRM_API_TOKEN:-}
   # Retención de grabaciones (el borrado físico está desactivado por defecto)
   RECORDING_ARCHIVE_DAYS: ${RECORDING_ARCHIVE_DAYS:-90}
   RECORDING_DELETE_DAYS: ${RECORDING_DELETE_DAYS:-180}
@@ -737,7 +742,97 @@ services:
         limits:
           memory: 256M
           cpus: '0.3'
+  # ===========================================================================
+  # CRM integrado (Laravel CRM 2.x) — solo con el perfil "crm" (deploy.sh --with-crm)
+  # Publicado por nginx en https://<servidor>/crm ; login único desde VozipCX
+  # ===========================================================================
+  crm_db:
+    image: mariadb:11.4
+    container_name: vozipomni_crm_db
+    profiles: ["crm"]
+    <<: *restart-policy
+    logging: *default-logging
+    networks:
+      - backend
+    environment:
+      MARIADB_DATABASE: vozipcx_crm
+      MARIADB_USER: vozipcx_crm
+      MARIADB_PASSWORD: ${CRM_DB_PASSWORD:-}
+      MARIADB_ROOT_PASSWORD: ${CRM_DB_ROOT_PASSWORD:-}
+      TZ: ${TZ:-America/Bogota}
+    volumes:
+      - crm_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${MEM_LIMIT_CRM_DB:-512M}
+
+  crm:
+    build:
+      context: ./docker/crm
+      dockerfile: Dockerfile
+    container_name: vozipomni_crm
+    profiles: ["crm"]
+    <<: *restart-policy
+    logging: *default-logging
+    networks:
+      - backend
+    # Solo localhost: nginx (red host) lo publica en /crm
+    ports:
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      crm_db:
+        condition: service_healthy
+    environment:
+      APP_NAME: "VozipCX CRM"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${CRM_APP_KEY:-}
+      APP_URL: ${CRM_PUBLIC_URL:-https://${VOZIPOMNI_IPV4:-127.0.0.1}}
+      APP_TIMEZONE: ${TZ:-America/Bogota}
+      APP_LOCALE: es
+      DB_CONNECTION: mysql
+      DB_HOST: crm_db
+      DB_PORT: "3306"
+      DB_DATABASE: vozipcx_crm
+      DB_USERNAME: vozipcx_crm
+      DB_PASSWORD: ${CRM_DB_PASSWORD:-}
+      SESSION_DRIVER: database
+      SESSION_COOKIE: vozipcx_crm_session
+      SESSION_PATH: /
+      SESSION_SECURE_COOKIE: "true"
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      LOG_CHANNEL: stderr
+      LARAVEL_CRM_ROUTE_PREFIX: crm
+      LARAVEL_CRM_OWNER: ${CRM_OWNER_EMAIL:-admin@vozipcx.local}
+      VOZIPCX_SSO_SECRET: ${CRM_SSO_SECRET:-}
+      VOZIPCX_API_TOKEN: ${CRM_API_TOKEN:-}
+      VOZIPCX_SSO_URL: /api/crm/sso/
+      AUTORUN_ENABLED: "false"
+      PHP_MEMORY_LIMIT: 256M
+    volumes:
+      - crm_storage:/var/www/html/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8080/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          memory: ${MEM_LIMIT_CRM:-512M}
+
 volumes:
+  crm_db_data:
+  crm_storage:
   postgres_data:
     driver: local
   redis_data:

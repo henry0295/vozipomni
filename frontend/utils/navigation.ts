@@ -34,6 +34,8 @@ const ADMIN_SUP_ANALYST: Role[] = ['admin', 'supervisor', 'analyst']
 
 export const NAVIGATION: NavItem[] = [
   { label: 'Dashboard', icon: 'i-heroicons-home', to: '/dashboard', roles: ADMIN_SUP_ANALYST },
+  // CRM integrado (se muestra si está activo: ver layouts/default.vue)
+  { label: 'CRM', icon: 'i-heroicons-briefcase', to: '/api/crm/sso/', roles: ADMIN_SUP_ANALYST },
 
   {
     id: 'supervision',

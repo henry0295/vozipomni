@@ -59,6 +59,8 @@ definePageMeta({
   middleware: ['guest']
 })
 
+import { safeRedirect } from '~/middleware/guest'
+
 const { login } = useAuth()
 const { redirectByRole } = useAuthorization()
 const toast = useToast()
@@ -83,7 +85,12 @@ const handleLogin = async () => {
         color: 'green'
       })
       
-      // Redirigir según el rol del usuario
+      // Volver al CRM si el login vino de allí; si no, según el rol
+      const redirect = safeRedirect(useRoute().query.redirect)
+      if (redirect) {
+        window.location.href = redirect
+        return
+      }
       await redirectByRole()
     } else {
       toast.add({

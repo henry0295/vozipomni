@@ -132,12 +132,20 @@ for arg in "$@"; do
         --email)
             NEXT_IS_EMAIL=true
             ;;
+        --with-crm)
+            WITH_CRM=true
+            ;;
+        --without-crm)
+            WITH_CRM=false
+            ;;
         --help|-h)
             echo "Uso: deploy.sh [--clean|--update] <IP_PRIVADA> [--nat <IP_PUBLICA>] [--domain <DOMINIO> [--email <EMAIL>]]"
             echo ""
             echo "  IP_PRIVADA      IP del servidor / IP de la NIC (requerido)"
             echo "  --nat IP        IP pública real (cuando el servidor está detrás de NAT)"
             echo "  --domain FQDN   Dominio público (opcional): obtiene certificado Let's Encrypt."
+            echo "  --with-crm      Instala el CRM integrado (Laravel CRM) en https://<servidor>/crm"
+            echo "  --without-crm   Desactiva el CRM integrado (conserva sus datos)"
             echo "                  Sin dominio se usa certificado autofirmado para la IP (on-premise)."
             echo "                  Queda guardado en .env; use '--domain none' para quitarlo."
             echo "  --email EMAIL   Email para avisos de Let's Encrypt (opcional, recomendado)"
@@ -477,6 +485,28 @@ env_file_value() {
 }
 
 # Fija KEY=VALUE en el .env (reemplaza la línea o la agrega)
+# CRM integrado: secretos (solo se generan si faltan) y perfil de Compose
+configure_crm_env() {
+    local env_file="$INSTALL_DIR/.env"
+    [ -f "$env_file" ] || return 0
+    if [ "${WITH_CRM:-}" = true ]; then
+        local k
+        for k in CRM_DB_PASSWORD CRM_DB_ROOT_PASSWORD CRM_SSO_SECRET CRM_API_TOKEN; do
+            grep -q "^${k}=." "$env_file" || set_env_value "$k" "$(openssl rand -hex 24)"
+        done
+        grep -q "^CRM_APP_KEY=." "$env_file" || set_env_value CRM_APP_KEY "base64:$(openssl rand -base64 32)"
+        set_env_value CRM_ENABLED true
+        set_env_value COMPOSE_PROFILES crm
+        chmod 600 "$env_file"
+        log_success "CRM integrado activado: https://${VOZIPOMNI_DOMAIN:-${VOZIPOMNI_IPV4:-<servidor>}}/crm"
+    elif [ "${WITH_CRM:-}" = false ]; then
+        set_env_value CRM_ENABLED false
+        sed -i '/^COMPOSE_PROFILES=crm$/d' "$env_file"
+        log_info "CRM integrado desactivado (los datos se conservan en el volumen crm_db_data)"
+    fi
+    return 0
+}
+
 set_env_value() {
     local key="$1" value="$2" file="$INSTALL_DIR/.env"
     [ -f "$file" ] || return 0
@@ -1094,6 +1124,7 @@ EOF
 
     chmod 600 "$INSTALL_DIR/.env"
     persist_domain_env
+    configure_crm_env
 
     # Backend .env
     cat > "$INSTALL_DIR/backend/.env" <<EOF
@@ -2355,6 +2386,8 @@ update_production() {
             fi
             log_success "NAT_IPV4=${NAT_IPV4} guardado en .env"
         fi
+        # CRM integrado (--with-crm / --without-crm)
+        configure_crm_env
         # Dominio: solo si hay uno (pasado o guardado) o se quitó con --domain none
         if [ -n "${VOZIPOMNI_DOMAIN:-}" ] || [ "$DOMAIN_REMOVED" = true ]; then
             persist_domain_env

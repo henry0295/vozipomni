@@ -575,3 +575,10 @@ if not CORS_ORIGIN_ALLOW_ALL:
             f'http://{_server_ip}' if _server_ip else 'http://localhost',
             f'https://{_server_ip}' if _server_ip else 'https://localhost',
         ]
+
+# ── CRM integrado (Laravel CRM en /crm; deploy.sh --with-crm) ──────────────
+CRM_ENABLED = config('CRM_ENABLED', default=False, cast=bool)
+CRM_INTERNAL_URL = config('CRM_INTERNAL_URL', default='http://crm:8080')
+CRM_SSO_SECRET = config('CRM_SSO_SECRET', default='')
+CRM_API_TOKEN = config('CRM_API_TOKEN', default='')
+VOZIPOMNI_PUBLIC_URL = config('VOZIPOMNI_PUBLIC_URL', default='')

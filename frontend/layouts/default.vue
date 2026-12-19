@@ -22,7 +22,7 @@
               />
               <NuxtLink
                 v-if="item.to"
-                :to="item.to"
+                :to="item.to" :external="item.to.startsWith('/api/')" :target="item.to.startsWith('/api/') ? '_blank' : undefined"
                 class="text-gray-600 hover:text-gray-900 transition-colors"
               >
                 {{ item.label }}
@@ -78,7 +78,7 @@
               <!-- Item sin submenu -->
               <NuxtLink
                 v-if="!('children' in item)"
-                :to="item.to"
+                :to="item.to" :external="item.to.startsWith('/api/')" :target="item.to.startsWith('/api/') ? '_blank' : undefined"
                 class="flex items-center space-x-3 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                 :class="{ 'bg-sky-50 text-sky-700 font-medium': isActive(item.to) }"
               >
@@ -121,7 +121,7 @@
                     <NuxtLink
                       v-for="child in item.children"
                       :key="child.label"
-                      :to="child.to"
+                      :to="child.to" :external="child.to.startsWith('/api/')" :target="child.to.startsWith('/api/') ? '_blank' : undefined"
                       class="flex items-center space-x-3 px-3 py-2 rounded-lg text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                       :class="{ 'bg-sky-50 text-sky-700 font-medium': isActive(child.to) }"
                     >
@@ -160,7 +160,13 @@ const expandedMenus = process.client ? useLocalStorage<string[]>('sidebar-expand
 import { navigationForRole, ruleForPath } from '~/utils/navigation'
 
 // Filtrar navegación según el rol del usuario (grupos vacíos se ocultan)
-const navigation = computed<any[]>(() => navigationForRole(user.value?.role))
+// El acceso al CRM integrado solo aparece si está activado en el servidor
+const crmEnabled = ref(false)
+onMounted(async () => {
+  try { crmEnabled.value = !!(await $fetch<any>('/api/crm/status/'))?.enabled } catch { crmEnabled.value = false }
+})
+const navigation = computed<any[]>(() =>
+  navigationForRole(user.value?.role).filter((i: any) => i.to !== '/api/crm/sso/' || crmEnabled.value))
 
 // Funciones para manejar el menú desplegable
 const toggleMenu = (menuId: string) => {
