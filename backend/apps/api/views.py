@@ -26,12 +26,25 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
+        if response.status_code == 200 and _password_login_disabled():
+            from django.contrib.auth import get_user_model
+            username = (request.data.get('username') or '').strip()
+            user = get_user_model().objects.filter(username__iexact=username).first()
+            if not (user and user.is_superuser):
+                return Response({'detail': 'Ingrese con el botón de la cuenta de la empresa (SSO).'},
+                                status=status.HTTP_403_FORBIDDEN)
         if response.status_code == 200:
             data = response.data
             set_auth_cookies(response, request, data.get('access'), data.get('refresh'))
             if not wants_body_tokens(request):
                 response.data = strip_tokens(data)
         return response
+
+
+def _password_login_disabled():
+    from apps.users.system_settings import SystemSettings
+    oidc = SystemSettings.load().get('oidc') or {}
+    return bool(oidc.get('enabled') and oidc.get('disable_password_login'))
 
 
 class RefreshRateThrottle(AnonRateThrottle):

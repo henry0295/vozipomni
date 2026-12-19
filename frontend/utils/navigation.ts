@@ -131,6 +131,7 @@ export const NAVIGATION: NavItem[] = [
     roles: ADMIN_SUP,
     children: [
       { label: 'Usuarios y roles', icon: 'i-heroicons-identification', to: '/users', roles: ADMIN },
+      { label: 'Inicio de sesión (SSO/LDAP)', icon: 'i-heroicons-lock-closed', to: '/settings/login', roles: ADMIN },
       { label: 'Habeas Data', icon: 'i-heroicons-finger-print', to: '/habeas-data', roles: ADMIN },
       { label: 'WhatsApp Business', icon: 'i-heroicons-chat-bubble-oval-left-ellipsis', to: '/settings/whatsapp', roles: ADMIN },
       { label: 'Email, chat web y redes', icon: 'i-heroicons-globe-alt', to: '/settings/channels', roles: ADMIN },
@@ -183,4 +184,4 @@ export const homeForRole = (role: string | undefined): string => {
 }
 
 /** Rutas públicas (sin sesión). */
-export const PUBLIC_ROUTES = ['/', '/login', '/forgot-password', '/reset-password']
+export const PUBLIC_ROUTES = ['/', '/login', '/forgot-password', '/reset-password', '/sso']

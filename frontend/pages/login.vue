@@ -9,8 +9,20 @@
         </div>
       </template>
 
-      <UForm 
-        :state="form" 
+      <UAlert v-if="ssoError" color="red" variant="soft" icon="i-heroicons-exclamation-triangle" :description="ssoError" class="mb-4" />
+
+      <div v-if="sso.oidc.enabled" class="space-y-3 mb-4">
+        <UButton block size="lg" color="gray" icon="i-heroicons-building-office-2" to="/api/auth/oidc/login/" external>
+          {{ sso.oidc.label }}
+        </UButton>
+        <div v-if="!sso.oidc.only" class="flex items-center gap-2 text-xs text-gray-400">
+          <span class="flex-1 border-t" /> o con usuario y contraseña <span class="flex-1 border-t" />
+        </div>
+      </div>
+
+      <UForm
+        v-if="!sso.oidc.only || showLocal"
+        :state="form"
         @submit="handleLogin"
         class="space-y-4"
       >
@@ -18,9 +30,10 @@
           <UInput
             v-model="form.username"
             icon="i-heroicons-user"
-            placeholder="Ingresa tu usuario"
+            :placeholder="sso.ldap.hint || 'Ingresa tu usuario'"
             size="lg"
           />
+          <p v-if="sso.ldap.enabled" class="text-xs text-gray-500 mt-1">Puede usar su usuario de red de la empresa.</p>
         </UFormGroup>
 
         <UFormGroup label="Contraseña" name="password" required>
@@ -46,7 +59,8 @@
 
       <template #footer>
         <div class="text-center text-sm text-gray-600">
-          <p>¿Olvidaste tu contraseña? <NuxtLink to="/forgot-password" class="text-sky-600 hover:text-sky-700">Recuperar</NuxtLink></p>
+          <p v-if="!sso.oidc.only">¿Olvidaste tu contraseña? <NuxtLink to="/forgot-password" class="text-sky-600 hover:text-sky-700">Recuperar</NuxtLink></p>
+          <p v-else-if="!showLocal"><button type="button" class="text-xs text-gray-400 hover:text-gray-600" @click="showLocal = true">Acceso de administrador local</button></p>
         </div>
       </template>
     </UCard>
@@ -71,6 +85,12 @@ const form = reactive({
 })
 
 const loading = ref(false)
+const showLocal = ref(false)
+const ssoError = computed(() => String(useRoute().query.sso_error || ''))
+const sso = ref<any>({ oidc: { enabled: false, label: '', only: false }, ldap: { enabled: false, hint: '' } })
+onMounted(async () => {
+  try { sso.value = await $fetch('/api/auth/sso/config/') } catch { /* sin SSO */ }
+})
 
 const handleLogin = async () => {
   loading.value = true

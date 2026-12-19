@@ -582,3 +582,9 @@ CRM_INTERNAL_URL = config('CRM_INTERNAL_URL', default='http://crm:8080')
 CRM_SSO_SECRET = config('CRM_SSO_SECRET', default='')
 CRM_API_TOKEN = config('CRM_API_TOKEN', default='')
 VOZIPOMNI_PUBLIC_URL = config('VOZIPOMNI_PUBLIC_URL', default='')
+
+# Inicio de sesión: usuarios locales y, si está activo en Ajustes, LDAP / Active Directory
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    'apps.users.external_auth.LDAPBackend',
+]
