@@ -1030,6 +1030,7 @@ generate_env() {
             sed -i "s|^ALLOWED_HOSTS=.*|ALLOWED_HOSTS=$(env_allowed_hosts)|" "$INSTALL_DIR/.env"
             sed -i "s|^CORS_ORIGINS=.*|CORS_ORIGINS=$(env_cors_origins)|" "$INSTALL_DIR/.env"
             persist_domain_env
+            configure_crm_env
 
             # Actualizar backend/.env con credenciales existentes y nueva IP
             cat > "$INSTALL_DIR/backend/.env" <<EOF
