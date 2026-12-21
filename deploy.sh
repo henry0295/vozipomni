@@ -2438,7 +2438,8 @@ update_production() {
     log_info "Reconstruyendo imágenes Docker (sin cache de código)..."
     $COMPOSE_CMD -f docker-compose.prod.yml build \
         --build-arg BUILDKIT_INLINE_CACHE=1 \
-        backend daphne frontend celery_worker celery_beat websocket_server dialer_engine nginx asterisk kamailio rtpengine transcriber 2>&1
+        backend daphne frontend celery_worker celery_beat websocket_server dialer_engine nginx asterisk kamailio rtpengine transcriber \
+        $(grep -q '^CRM_ENABLED=true' "$INSTALL_DIR/.env" 2>/dev/null && echo crm) 2>&1
     log_success "Imágenes reconstruidas"
 
     # 4. Reiniciar servicios con nuevas imágenes (up -d reemplaza solo los cambiados)
@@ -2446,6 +2447,9 @@ update_production() {
     configure_cpu_limits
     $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
     log_success "Servicios actualizados"
+    if grep -q '^CRM_ENABLED=true' "$INSTALL_DIR/.env" 2>/dev/null; then
+        log_info "CRM integrado: la primera instalación tarda varios minutos (ver: docker logs -f vozipomni_crm)"
+    fi
 
     # 4b. Sincronizar contraseña de PostgreSQL si es necesario
     sync_postgres_password || {
