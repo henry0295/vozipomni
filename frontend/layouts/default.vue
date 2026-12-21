@@ -25,16 +25,21 @@
                 :to="item.to" :external="item.to.startsWith('/api/')" :target="item.to.startsWith('/api/') ? '_blank' : undefined"
                 class="text-gray-600 hover:text-gray-900 transition-colors"
               >
-                {{ item.label }}
+                {{ t(item.label) }}
               </NuxtLink>
               <span v-else class="text-gray-900 font-medium">
-                {{ item.label }}
+                {{ t(item.label) }}
               </span>
             </template>
           </nav>
 
           <!-- Usuario y acciones -->
           <div class="flex items-center space-x-4">
+            <!-- Idioma -->
+            <UButton color="gray" variant="ghost" size="sm" :title="t('Idioma')" @click="setLang(lang === 'es' ? 'en' : 'es')">
+              {{ lang === 'es' ? 'ES' : 'EN' }}
+            </UButton>
+
             <!-- Notificaciones -->
             <UButton
               icon="i-heroicons-bell"
@@ -83,7 +88,7 @@
                 :class="{ 'bg-sky-50 text-sky-700 font-medium': isActive(item.to) }"
               >
                 <UIcon :name="item.icon" class="h-5 w-5" />
-                <span>{{ item.label }}</span>
+                <span>{{ t(item.label) }}</span>
               </NuxtLink>
 
               <!-- Item con submenu -->
@@ -99,7 +104,7 @@
                 >
                   <div class="flex items-center space-x-3">
                     <UIcon :name="item.icon" class="h-5 w-5" />
-                    <span>{{ item.label }}</span>
+                    <span>{{ t(item.label) }}</span>
                   </div>
                   <UIcon 
                     name="i-heroicons-chevron-right" 
@@ -126,7 +131,7 @@
                       :class="{ 'bg-sky-50 text-sky-700 font-medium': isActive(child.to) }"
                     >
                       <UIcon :name="child.icon" class="h-4 w-4" />
-                      <span>{{ child.label }}</span>
+                      <span>{{ t(child.label) }}</span>
                     </NuxtLink>
                   </div>
                 </transition>
@@ -183,21 +188,23 @@ const isMenuExpanded = (menuId: string) => {
 }
 
 // Menú de usuario
-const userMenuItems = [
+const { t, lang, setLang, loadSystemDefault } = useLang()
+onMounted(loadSystemDefault)
+const userMenuItems = computed(() => [
   [{
-    label: 'Perfil',
+    label: t('Perfil'),
     icon: 'i-heroicons-user',
     to: '/profile'
   }],
   [{
-    label: 'Cerrar sesión',
+    label: t('Cerrar sesión'),
     icon: 'i-heroicons-arrow-right-on-rectangle',
     click: async () => {
       await logout()
       navigateTo('/login')
     }
   }]
-]
+])
 
 // Breadcrumbs dinámicos
 const breadcrumbs = computed(() => {

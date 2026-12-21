@@ -4,7 +4,7 @@
       <p class="text-sm font-medium text-gray-700 dark:text-gray-200">CRM</p>
       <UButton v-if="state.found" size="xs" variant="soft" icon="i-heroicons-arrow-top-right-on-square"
                :href="openUrl" target="_blank" external>
-        Abrir en CRM
+        {{ t('Abrir en CRM') }}
       </UButton>
     </div>
     <p v-if="loading" class="text-xs text-gray-500">Buscando en el CRM…</p>
@@ -33,6 +33,7 @@
 
 <script setup lang="ts">
 // Ficha del cliente en el CRM integrado (solo si el CRM está activo)
+const { t } = useLang()
 const props = defineProps<{ phone?: string, contactId?: number | null }>()
 const state = ref<any>({ enabled: false })
 const loading = ref(false)

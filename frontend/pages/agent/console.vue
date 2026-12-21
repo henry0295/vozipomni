@@ -11,7 +11,7 @@
             to="/dashboard"
           />
           <div>
-            <h1 class="text-2xl font-bold text-gray-800 dark:text-gray-100">Consola de Agente</h1>
+            <h1 class="text-2xl font-bold text-gray-800 dark:text-gray-100">{{ t('Consola de Agente') }}</h1>
             <p class="text-sm text-gray-600 dark:text-gray-400">{{ currentDateTime }}</p>
           </div>
         </div>
@@ -36,7 +36,7 @@
             icon="i-heroicons-arrow-right-on-rectangle"
             @click="handleLogout"
           >
-            Cerrar Sesión
+            {{ t('Cerrar sesión') }}
           </UButton>
         </div>
       </div>
@@ -127,17 +127,17 @@
                   <!-- Información del contacto actual (durante llamada) -->
                   <UCard v-if="agentStore.currentCall">
                     <template #header>
-                      <h3 class="text-lg font-semibold">Información del Contacto</h3>
+                      <h3 class="text-lg font-semibold">{{ t('Información del Contacto') }}</h3>
                     </template>
 
                     <div class="space-y-3">
                       <div class="grid grid-cols-2 gap-3">
                         <div>
-                          <p class="text-sm text-gray-600">Nombre</p>
-                          <p class="font-semibold">{{ currentContact.name || 'Desconocido' }}</p>
+                          <p class="text-sm text-gray-600">{{ t('Nombre') }}</p>
+                          <p class="font-semibold">{{ currentContact.name || t('Desconocido') }}</p>
                         </div>
                         <div>
-                          <p class="text-sm text-gray-600">Teléfono</p>
+                          <p class="text-sm text-gray-600">{{ t('Teléfono') }}</p>
                           <p class="font-semibold">{{ currentContact.phone }}</p>
                         </div>
                         <div>
@@ -145,7 +145,7 @@
                           <p class="font-semibold">{{ currentContact.email || 'N/A' }}</p>
                         </div>
                         <div>
-                          <p class="text-sm text-gray-600">Empresa</p>
+                          <p class="text-sm text-gray-600">{{ t('Empresa') }}</p>
                           <p class="font-semibold">{{ currentContact.company || 'N/A' }}</p>
                         </div>
                       </div>
@@ -154,7 +154,7 @@
 
                       <!-- Historial de llamadas del contacto -->
                       <div class="pt-3 border-t">
-                        <p class="text-sm font-medium text-gray-700 mb-2">Historial de Llamadas</p>
+                        <p class="text-sm font-medium text-gray-700 mb-2">{{ t('Historial de Llamadas') }}</p>
                         <div class="space-y-2 max-h-40 overflow-y-auto">
                           <div
                             v-for="call in currentContact.callHistory"
@@ -238,6 +238,7 @@
 </template>
 
 <script setup lang="ts">
+const { t } = useLang()
 import { ref, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useAgentStore } from '~/stores/agent'
 import type { Agent } from '~/types'
