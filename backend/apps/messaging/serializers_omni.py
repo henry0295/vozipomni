@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from .models import (
     Channel, ConversationTag, EmailAccount, MetaPage, QuickReply,
-    WebChatWidget, WhatsAppBroadcast,
+    SmsAccount, WebChatWidget, WhatsAppBroadcast,
 )
 
 ROUTING_FIELDS = [
@@ -228,4 +228,50 @@ class MetaPageSerializer(_RoutingMixin, serializers.ModelSerializer):
         validated_data.pop('platform', None)  # la plataforma no cambia (define el tipo de canal)
         obj = super().update(instance, validated_data)
         self._sync_channel(obj, obj.platform, obj.page_id)
+        return obj
+
+
+class SmsAccountSerializer(_RoutingMixin, serializers.ModelSerializer):
+    api_key = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    has_api_key = serializers.SerializerMethodField()
+    webhook_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SmsAccount
+        fields = [
+            'id', 'channel_id', 'name', 'provider_type', 'sender', 'default_country_code', 'account_id',
+            'api_key', 'has_api_key', 'base_url', 'http_method', 'http_content_type', 'http_headers',
+            'http_body_template', 'http_id_path', 'inbound_from_field', 'inbound_text_field', 'inbound_id_field',
+            'webhook_url', 'open_conversations', *ROUTING_FIELDS, 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def get_has_api_key(self, obj):
+        return bool(obj.api_key)
+
+    def get_webhook_url(self, obj):
+        request = self.context.get('request')
+        path = f'/api/messaging/sms/inbound/{obj.webhook_key}/'
+        return request.build_absolute_uri(path) if request else path
+
+    def validate(self, attrs):
+        ptype = attrs.get('provider_type', getattr(self.instance, 'provider_type', 'generic'))
+        url = attrs.get('base_url', getattr(self.instance, 'base_url', ''))
+        if ptype in ('infobip', 'generic') and url and not url.startswith('https://'):
+            raise serializers.ValidationError({'base_url': 'Use una URL https://'})
+        if attrs.get('http_method') and attrs['http_method'].upper() not in ('GET', 'POST', 'PUT'):
+            raise serializers.ValidationError({'http_method': 'Use GET, POST o PUT'})
+        return attrs
+
+    def create(self, validated_data):
+        channel = Channel.objects.create(name=f"SMS · {validated_data['name']}", channel_type='sms',
+                                         identifier=validated_data.get('sender') or validated_data['name'],
+                                         is_active=validated_data.get('is_active', True))
+        return SmsAccount.objects.create(channel=channel, **validated_data)
+
+    def update(self, instance, validated_data):
+        if 'api_key' in validated_data and not validated_data['api_key']:
+            validated_data.pop('api_key')
+        obj = super().update(instance, validated_data)
+        self._sync_channel(obj, 'sms', obj.sender or obj.name)
         return obj

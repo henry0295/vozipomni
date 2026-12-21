@@ -648,3 +648,39 @@ class MetaPage(RoutingSettings):
     def webhook_account_id(self):
         """ID que llega en entry.id del webhook: página (Messenger) o cuenta IG (Instagram)."""
         return self.instagram_account_id if self.platform == 'instagram' else self.page_id
+
+
+def _generate_sms_key():
+    import secrets
+    return secrets.token_urlsafe(24)
+
+
+class SmsAccount(RoutingSettings):
+    """Cuenta de un proveedor de SMS atendida como canal (Twilio, Infobip o HTTP genérico)."""
+    PROVIDERS = [('twilio', 'Twilio'), ('infobip', 'Infobip'), ('generic', 'HTTP genérico')]
+    channel = models.OneToOneField(Channel, on_delete=models.CASCADE, related_name='sms_account')
+    name = models.CharField(max_length=100)
+    provider_type = models.CharField(max_length=20, choices=PROVIDERS, default='generic')
+    sender = models.CharField(max_length=40, blank=True, default='', help_text='Número o remitente alfanumérico')
+    default_country_code = models.CharField(max_length=4, default='57')
+    account_id = models.CharField(max_length=200, blank=True, default='', help_text='Twilio: Account SID')
+    api_key = EncryptedCharField(max_length=500, blank=True, default='', help_text='Twilio: Auth Token · Infobip: API key')
+    base_url = models.CharField(max_length=500, blank=True, default='', help_text='Infobip: URL base · Genérico: URL de envío')
+    http_method = models.CharField(max_length=10, default='POST')
+    http_content_type = models.CharField(max_length=10, default='json')  # json | form
+    http_headers = models.TextField(blank=True, default='', help_text='Una por línea: Authorization: Bearer {{api_key}}')
+    http_body_template = models.TextField(blank=True, default='')
+    http_id_path = models.CharField(max_length=100, blank=True, default='', help_text='Ruta del id en la respuesta (ej. data.id)')
+    inbound_from_field = models.CharField(max_length=50, blank=True, default='from')
+    inbound_text_field = models.CharField(max_length=50, blank=True, default='text')
+    inbound_id_field = models.CharField(max_length=50, blank=True, default='id')
+    webhook_key = models.CharField(max_length=64, unique=True, default=_generate_sms_key)
+
+    class Meta:
+        db_table = 'messaging_sms_accounts'
+        verbose_name = 'Cuenta SMS'
+        verbose_name_plural = 'Cuentas SMS'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name

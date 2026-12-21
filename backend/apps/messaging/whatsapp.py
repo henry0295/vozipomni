@@ -298,6 +298,9 @@ def send_outbound(message: Message) -> Message:
         elif ctype in ('messenger', 'instagram') and getattr(channel, 'meta_page', None):
             from .meta_pages import send_page_message
             message.external_id = send_page_message(message)
+        elif ctype == 'sms' and getattr(channel, 'sms_account', None):
+            from .sms import send_sms_message
+            message.external_id = send_sms_message(message)
         # webchat / otros: el visitante lo recoge por la API pública (no hay envío externo)
         message.status = 'sent'
         message.error_message = ''

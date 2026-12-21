@@ -135,6 +135,7 @@ export const NAVIGATION: NavItem[] = [
       { label: 'Habeas Data', icon: 'i-heroicons-finger-print', to: '/habeas-data', roles: ADMIN },
       { label: 'WhatsApp Business', icon: 'i-heroicons-chat-bubble-oval-left-ellipsis', to: '/settings/whatsapp', roles: ADMIN },
       { label: 'Email, chat web y redes', icon: 'i-heroicons-globe-alt', to: '/settings/channels', roles: ADMIN },
+      { label: 'SMS', icon: 'i-heroicons-device-phone-mobile', to: '/settings/sms', roles: ADMIN },
       { label: 'Grupos y pausas', icon: 'i-heroicons-adjustments-horizontal', to: '/settings/advanced', roles: ADMIN_SUP },
       { label: 'Webhooks', icon: 'i-heroicons-link', to: '/webhooks', roles: ADMIN_SUP },
       { label: 'Claves de API', icon: 'i-heroicons-key', to: '/api-keys', roles: ADMIN },

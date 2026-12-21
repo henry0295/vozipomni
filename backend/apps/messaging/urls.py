@@ -7,6 +7,7 @@ from .views import (
 )
 from .views_omni import (
     ChatMetricsView, ConversationTagViewSet, EmailAccountViewSet, MetaPageViewSet, QuickReplyViewSet,
+    SmsAccountViewSet, SmsInboundView,
     WebChatConfigView, WebChatMediaView, WebChatMessagesView, WebChatSessionView, WebChatWidgetViewSet,
     WhatsAppBroadcastViewSet,
 )
@@ -24,6 +25,7 @@ router.register(r'quick-replies', QuickReplyViewSet, basename='messaging-quick-r
 router.register(r'email/accounts', EmailAccountViewSet, basename='messaging-email-account')
 router.register(r'webchat/widgets', WebChatWidgetViewSet, basename='messaging-webchat-widget')
 router.register(r'meta/pages', MetaPageViewSet, basename='messaging-meta-page')
+router.register(r'sms/accounts', SmsAccountViewSet, basename='messaging-sms-account')
 
 urlpatterns = [
     # Ruta anterior del webhook de Meta. La oficial ahora es /api/webhooks/whatsapp/<app_id>/
@@ -34,6 +36,7 @@ urlpatterns = [
     path('webchat/public/<str:key>/session/', WebChatSessionView.as_view(), name='webchat-session'),
     path('webchat/public/<str:key>/messages/', WebChatMessagesView.as_view(), name='webchat-messages'),
     path('webchat/public/<str:key>/media/<int:message_id>/', WebChatMediaView.as_view(), name='webchat-media'),
+    path('sms/inbound/<str:key>/', SmsInboundView.as_view(), name='sms-inbound'),
     path('metrics/', ChatMetricsView.as_view(), name='messaging-metrics'),
     path('', include(router.urls)),
 ]

@@ -26,7 +26,7 @@ BROADCAST_REUSE_DAYS = 7
 
 
 def config_for_channel(channel):
-    for attr in ('whatsapp_line', 'email_account', 'webchat_widget', 'meta_page'):
+    for attr in ('whatsapp_line', 'email_account', 'webchat_widget', 'meta_page', 'sms_account'):
         cfg = getattr(channel, attr, None)
         if cfg is not None:
             return cfg

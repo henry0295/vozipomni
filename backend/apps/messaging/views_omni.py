@@ -657,3 +657,58 @@ class WebChatMediaView(_PublicWebChatView):
                 as_attachment=False)
         except Http404:
             return JsonResponse({'error': 'Archivo no encontrado'}, status=404)
+
+
+class SmsAccountViewSet(_ChannelConfigViewSet):
+    def get_serializer_class(self):
+        from .serializers_omni import SmsAccountSerializer
+        return SmsAccountSerializer
+
+    def get_queryset(self):
+        from .models import SmsAccount
+        return SmsAccount.objects.select_related('channel', 'default_campaign', 'time_condition')
+
+    @action(detail=True, methods=['post'])
+    def test(self, request, pk=None):
+        from .sms import test_send
+        to = (request.data.get('to') or '').strip()
+        if not to:
+            return Response({'detail': 'Indique el número de prueba'}, status=status.HTTP_400_BAD_REQUEST)
+        ok, detail = test_send(self.get_object(), to)
+        return Response({'ok': ok, 'detail': detail}, status=status.HTTP_200_OK if ok else status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'], url_path='regenerate-key')
+    def regenerate_key(self, request, pk=None):
+        from .models import _generate_sms_key
+        acc = self.get_object()
+        acc.webhook_key = _generate_sms_key()
+        acc.save(update_fields=['webhook_key'])
+        return Response(self.get_serializer(acc).data)
+
+
+class SmsInboundThrottle(AnonRateThrottle):
+    rate = '120/minute'
+
+
+class SmsInboundView(APIView):
+    """Webhook del proveedor de SMS (la clave secreta va en la URL)."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [SmsInboundThrottle]
+
+    def post(self, request, key):
+        from .models import SmsAccount
+        from .sms import ingest, parse_inbound
+        acc = SmsAccount.objects.select_related('channel').filter(webhook_key=key, is_active=True).first()
+        if not acc:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        count = 0
+        for sender, text, ext_id in parse_inbound(acc, request):
+            if sender and ingest(acc, sender, text, ext_id):
+                count += 1
+        if acc.provider_type == 'twilio':
+            from django.http import HttpResponse
+            return HttpResponse('<Response></Response>', content_type='text/xml')
+        return Response({'ok': True, 'received': count})
+
+    get = post

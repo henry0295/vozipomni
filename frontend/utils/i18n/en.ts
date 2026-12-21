@@ -48,6 +48,7 @@ export const EN: Record<string, string> = {
   'Habeas Data': 'Data privacy',
   'WhatsApp Business': 'WhatsApp Business',
   'Email, chat web y redes': 'Email, web chat and social',
+  'SMS': 'SMS',
   'Grupos y pausas': 'Groups and breaks',
   'Webhooks': 'Webhooks',
   'Claves de API': 'API keys',
