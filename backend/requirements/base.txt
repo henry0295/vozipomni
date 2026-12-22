@@ -14,6 +14,8 @@ psycopg2-binary==2.9.9
 # Cache & Async Tasks
 redis==5.0.1
 celery==5.3.4
+# kombu fijado: sin esto pip instala kombu 5.6+, que exige redis-py 6.1+ y rompe .delay() con redis==5.0.1
+kombu>=5.3.4,<5.4
 django-celery-beat==2.5.0
 django-celery-results==2.5.1
 

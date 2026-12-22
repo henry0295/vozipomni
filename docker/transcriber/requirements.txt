@@ -1,4 +1,7 @@
 faster-whisper==1.0.3
+# faster-whisper 1.0.3 importa requests; huggingface_hub 1.x ya no lo trae y cambia la API de descarga
+huggingface_hub>=0.23,<1.0
+requests==2.32.3
 aiohttp==3.10.11
 pytesseract==0.3.13
 Pillow==10.4.0
